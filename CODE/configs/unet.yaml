@@ -1,0 +1,26 @@
+seed: 7777
+device: cuda:0
+mode: unet
+
+data:
+  image_dir: /data/WangJH/dataset/final_dataset/train/realexp/RGB
+  depth_dir: /data/WangJH/dataset/final_dataset/train/realexp/DEPTH
+  batch_size: 5
+  num_workers: 8
+  image_mean: [0.6246530821, 0.4030034054, 0.3090641625]
+  image_std: [0.2190056103, 0.1841081096, 0.1531163487]
+  invalid_depth_value_m: 5.43656365691809
+  max_valid_depth_m: 0.2
+
+model:
+  num_conv: 2
+  num_channels: 32
+  in_channels: 3
+
+training:
+  epochs: 30
+  lr_cnn: 1.0e-5
+  weight_decay: 1.0e-6
+  amp: false
+  grad_clip: 1.0
+  save_dir: outputs/unet

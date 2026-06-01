@@ -1,0 +1,48 @@
+seed: 7777
+device: cuda:0
+mode: end2end
+
+data:
+  image_dir: /data/WangJH/dataset/final_dataset/train/changwei/RGB
+  depth_dir: /data/WangJH/dataset/final_dataset/train/changwei/DEPTH
+  batch_size: 5
+  num_workers: 8
+  image_mean: [0.6246530821, 0.4030034054, 0.3090641625]
+  image_std: [0.2190056103, 0.1841081096, 0.1531163487]
+  invalid_depth_value_m: 5.43656365691809
+  max_valid_depth_m: 0.2
+
+model:
+  num_conv: 2
+  num_channels: 32
+  in_channels: 3
+
+optics:
+  plate_mode: fourier
+  plate_n_basis: 4
+  plate_tolerance: null
+  plate_regularizer: laplace_l1
+  wave_resolution: [1600, 1600]
+  wavelengths: [6.35e-7, 5.50e-7, 4.50e-7]
+  sensor_distance: 1.3e-3
+  sensor_resolution: [576, 1024]
+  optical_pixel_size: 5.0e-7
+  sensor_pixel_size: 3.75e-6
+  refractive_indices: [1.4568, 1.4599, 1.4648]
+  phase_plate_refractive_indices: [1.52, 1.52, 1.52]
+  focal_length: 2.1e-3
+  aperture_size: 8.0e-4
+  frequency_range: 0.6
+  use_planar_incidence: false
+  depth_bins_m: [0.01, 0.0158489319, 0.0251188643, 0.0398107171, 0.0630957344, 0.1]
+  distance_plate_lens: 2.0e-3
+  noise_sigma: 0.05
+
+training:
+  epochs: 30
+  lr_cnn: 1.0e-4
+  lr_optics: 1.0e-6
+  weight_decay: 1.0e-6
+  amp: false
+  grad_clip: 1.0
+  save_dir: outputs/end2end

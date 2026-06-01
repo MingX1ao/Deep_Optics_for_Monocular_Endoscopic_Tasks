@@ -1,0 +1,48 @@
+seed: 7777
+device: cpu
+mode: end2end
+
+data:
+  image_dir: null
+  depth_dir: null
+  batch_size: 1
+  num_workers: 0
+  image_mean: [0.5, 0.5, 0.5]
+  image_std: [0.25, 0.25, 0.25]
+  invalid_depth_value_m: 5.43656365691809
+  max_valid_depth_m: 0.2
+
+model:
+  num_conv: 1
+  num_channels: 8
+  in_channels: 3
+
+optics:
+  plate_mode: fourier
+  plate_n_basis: 4
+  plate_tolerance: null
+  plate_regularizer: null
+  wave_resolution: [64, 64]
+  wavelengths: [6.35e-7, 5.50e-7, 4.50e-7]
+  sensor_distance: 1.3e-3
+  sensor_resolution: [32, 32]
+  optical_pixel_size: 5.0e-7
+  sensor_pixel_size: 3.75e-6
+  refractive_indices: [1.4568, 1.4599, 1.4648]
+  phase_plate_refractive_indices: [1.52, 1.52, 1.52]
+  focal_length: 2.1e-3
+  aperture_size: 8.0e-4
+  frequency_range: 0.5
+  use_planar_incidence: false
+  depth_bins_m: [0.01, 0.02, 0.04, 0.08]
+  distance_plate_lens: 2.0e-3
+  noise_sigma: 0.0
+
+training:
+  epochs: 1
+  lr_cnn: 1.0e-4
+  lr_optics: 1.0e-6
+  weight_decay: 1.0e-6
+  amp: false
+  grad_clip: 1.0
+  save_dir: outputs/debug
