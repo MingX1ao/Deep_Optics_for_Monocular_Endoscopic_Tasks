@@ -1,13 +1,14 @@
 from pathlib import Path
 
 import torch
-from torch.utils.data import DataLoader
+from torch.utils.data import DataLoader, random_split
 from tqdm import tqdm
 
 from deepoptics.data import DepthImageDataset
 
 from .factory import build_model
 from .gradients import sanitize_gradients
+from .evaluate_loop import evaluate_model
 from .seed import set_seed
 
 
@@ -23,10 +24,25 @@ def train(config: dict) -> None:
         invalid_depth_value_m=data_cfg["invalid_depth_value_m"],
         require_depth=True,
     )
-    loader = DataLoader(
+    val_count = int(len(dataset) * data_cfg["val_split"])
+    train_count = len(dataset) - val_count
+    train_set, val_set = random_split(
         dataset,
+        [train_count, val_count],
+        generator=torch.Generator().manual_seed(config["seed"]),
+    )
+
+    train_loader = DataLoader(
+        train_set,
         batch_size=data_cfg["batch_size"],
         shuffle=True,
+        num_workers=data_cfg["num_workers"],
+        pin_memory=device.type == "cuda",
+    )
+    val_loader = DataLoader(
+        val_set,
+        batch_size=data_cfg["batch_size"],
+        shuffle=False,
         num_workers=data_cfg["num_workers"],
         pin_memory=device.type == "cuda",
     )
@@ -39,7 +55,7 @@ def train(config: dict) -> None:
 
     for epoch in range(1, training_cfg["epochs"] + 1):
         model.train()
-        progress = tqdm(loader, desc=f"Epoch {epoch}/{training_cfg['epochs']}", unit="batch")
+        progress = tqdm(train_loader, desc=f"Epoch {epoch}/{training_cfg['epochs']}", unit="batch")
         for batch in progress:
             image = batch["image"].to(device, non_blocking=True)
             depth_log = batch["depth_log"].to(device, non_blocking=True)
@@ -59,6 +75,16 @@ def train(config: dict) -> None:
             scaler.update()
             optimizer.zero_grad(set_to_none=True)
             progress.set_postfix(loss=f"{loss.item():.6f}")
+
+        if val_count > 0 and epoch % training_cfg["eval_interval"] == 0:
+            val_loss = evaluate_model(
+                model,
+                val_loader,
+                device=device,
+                mode=config["mode"],
+                amp=training_cfg["amp"],
+            )
+            print(f"Validation loss: {val_loss:.6f}")
 
         _save_checkpoint(model, training_cfg["save_dir"], epoch)
 

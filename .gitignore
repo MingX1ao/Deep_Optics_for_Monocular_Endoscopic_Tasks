@@ -1,0 +1,50 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Environments
+.env
+.venv/
+venv/
+env/
+
+# IDE and OS files
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store
+
+# Logs and runtime outputs
+*.log
+runs/
+outputs/
+wandb/
+
+# Deep learning artifacts
+*.pth
+*.pt
+*.ckpt
+*.onnx
+
+# Large local data artifacts
+*.npy
+*.npz
+*.csv
+
+# Generated visualizations
+*.png
+*.jpg
+*.jpeg
+*.tif
+*.tiff
+
+# Keep source placeholders explicit if needed
+!.gitkeep
