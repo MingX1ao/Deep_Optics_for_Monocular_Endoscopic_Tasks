@@ -55,7 +55,7 @@ DeepOptics/
   pyproject.toml
   configs/
     end2end.yaml
-    unet.yaml
+    network.yml
     debug_cpu.yaml
   deepoptics/
     __init__.py
@@ -263,7 +263,7 @@ After the first refactor pass, the repository should contain at least:
 - `pyproject.toml`
 - `configs/debug_cpu.yaml`
 - `configs/end2end.yaml`
-- `configs/unet.yaml`
+- `configs/network.yml`
 - `deepoptics/` package directory
 - minimal `tests/`
 - unified training entry point at `deepoptics/scripts/train.py`

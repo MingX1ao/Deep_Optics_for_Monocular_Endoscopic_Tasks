@@ -9,7 +9,7 @@ from torch.utils.data import DataLoader, Dataset
 from tqdm import tqdm
 import yaml
 
-from deepoptics.models import End2EndOptical, UNet
+from deepoptics.models import ChromaticUNet, End2EndOptical, LightAttentionUNet, UNet
 from deepoptics.optics import OpticalSystem
 
 
@@ -128,13 +128,21 @@ def build_model(config: dict) -> torch.nn.Module:
 def build_unet(config: dict) -> UNet:
     model_cfg = config["model"]
     data_cfg = config["data"]
-    return UNet(
-        num_conv=model_cfg["num_conv"],
-        num_channels=model_cfg["num_channels"],
-        in_channels=model_cfg["in_channels"],
-        image_mean=data_cfg.get("image_mean"),
-        image_std=data_cfg.get("image_std"),
-    )
+    architecture = model_cfg["architecture"]
+    kwargs = {
+        "num_conv": model_cfg["num_conv"],
+        "num_channels": model_cfg["num_channels"],
+        "in_channels": model_cfg["in_channels"],
+        "image_mean": data_cfg.get("image_mean"),
+        "image_std": data_cfg.get("image_std"),
+    }
+    if architecture == "unet":
+        return UNet(**kwargs)
+    if architecture == "chromatic_unet":
+        return ChromaticUNet(**kwargs)
+    if architecture == "light_attention_unet":
+        return LightAttentionUNet(**kwargs)
+    raise ValueError(f"Unsupported model architecture: {architecture}")
 
 
 def sanitize_gradients(model: torch.nn.Module, clip_value: float | None) -> None:
