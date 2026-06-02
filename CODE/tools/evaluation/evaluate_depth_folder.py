@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from deepoptics.training.metrics import depth_metrics
+from deepoptics.training.runtime import depth_metrics
 
 
 def evaluate_folder(gt_dir: Path, pred_dir: Path, output_csv: Path | None) -> pd.DataFrame:

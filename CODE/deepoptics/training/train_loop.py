@@ -4,12 +4,7 @@ import torch
 from torch.utils.data import DataLoader, random_split
 from tqdm import tqdm
 
-from deepoptics.data import DepthImageDataset
-
-from .factory import build_model
-from .gradients import sanitize_gradients
-from .evaluate_loop import evaluate_model
-from .seed import set_seed
+from .runtime import DepthImageDataset, build_model, evaluate_model, sanitize_gradients, set_seed
 
 
 def train(config: dict) -> None:

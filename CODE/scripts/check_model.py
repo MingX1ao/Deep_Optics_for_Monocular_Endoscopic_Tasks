@@ -2,8 +2,7 @@ import argparse
 
 import torch
 
-from deepoptics.training.config import load_config
-from deepoptics.training.factory import build_model
+from deepoptics.training.runtime import build_model, load_config
 
 
 def main() -> None:

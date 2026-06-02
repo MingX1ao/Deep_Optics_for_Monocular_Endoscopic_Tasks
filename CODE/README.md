@@ -9,7 +9,6 @@ The legacy experiment snapshot remains in `../20251212/`. New development should
 - `deepoptics/`: importable Python package
 - `configs/`: YAML experiment configs
 - `scripts/`: command-line entry points
-- `tests/`: focused smoke and shape tests
 - `tools/`: data preparation, evaluation, and visualization utilities
 
 ## Environment
@@ -23,7 +22,8 @@ conda activate deepoptics
 or run commands explicitly:
 
 ```bash
-/home/WangJH/miniforge3/bin/conda run -n deepoptics python -m pytest CODE/tests
+/home/WangJH/miniforge3/bin/conda run -n deepoptics python -m compileall -q CODE/deepoptics CODE/scripts CODE/tools
+PYTHONPATH=CODE /home/WangJH/miniforge3/bin/conda run -n deepoptics python CODE/scripts/check_model.py --config CODE/configs/debug_cpu.yaml
 ```
 
 GPU access may require running outside the tool sandbox.

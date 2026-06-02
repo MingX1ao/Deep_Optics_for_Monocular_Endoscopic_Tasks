@@ -1,3 +1,3 @@
 """Refactored DeepOptics package."""
 
-__all__ = ["data", "models", "optics", "training"]
+__all__ = ["models", "optics", "training"]

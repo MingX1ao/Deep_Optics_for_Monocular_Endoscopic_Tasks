@@ -1,6 +1,6 @@
 import argparse
 
-from deepoptics.training.config import load_config
+from deepoptics.training.runtime import load_config
 from deepoptics.training.train_loop import train
 
 
