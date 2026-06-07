@@ -64,7 +64,7 @@ Pretraining learns only the phase modulation plate. It removes the depth reconst
 PYTHONPATH=CODE python CODE/scripts/pretrain_phase_plate.py --config CODE/configs/phase_pretrain.yaml
 ```
 
-The pretraining loss is image reconstruction plus optional phase regularization from the optical config. It does not use an explicit Fresnel-lens reference target.
+The pretraining loss is image reconstruction plus optional phase regularization from the optical config. It does not use an explicit Fresnel-lens reference target. Pretraining also uses `data.val_split`; when validation samples exist, `best.pt` is selected by validation loss.
 
 Each run writes to `pretraining.save_dir/<run_id>/` and saves `config.yaml`, `latest.pt`, `best.pt`, and `loss_curve.png`.
 

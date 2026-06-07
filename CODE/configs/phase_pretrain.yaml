@@ -8,7 +8,7 @@ data:
   depth_unit_scale: 1.0e-3
   batch_size: 100
   num_workers: 8
-  val_split: 0.1
+  val_split: 0
   invalid_depth_value_m: 5.43656365691809
   max_valid_depth_m: 0.2
 
@@ -34,10 +34,10 @@ optics:
 
 pretraining:
   epochs: 5
-  lr: 1.0e-6
+  lr: 1.0e-7
   weight_decay: 0.0
   image_loss_weight: 1.0
-  phase_regularization_weight: 1.0
+  phase_regularization_weight: 0
   image_beta: 0.05
   grad_clip: 1.0
   save_dir: outputs/phase_pretrain
