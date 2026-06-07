@@ -97,8 +97,6 @@ def build_model(config: dict) -> torch.nn.Module:
     if config["mode"] == "end2end":
         optics_cfg = config["optics"]
         optical = OpticalSystem(
-            plate_mode=optics_cfg["plate_mode"],
-            plate_n_basis=optics_cfg.get("plate_n_basis"),
             plate_tolerance=optics_cfg.get("plate_tolerance"),
             plate_regularizer=optics_cfg.get("plate_regularizer"),
             wave_resolution=optics_cfg["wave_resolution"],
@@ -116,6 +114,7 @@ def build_model(config: dict) -> torch.nn.Module:
             depth_bins_m=optics_cfg["depth_bins_m"],
             distance_plate_lens=optics_cfg["distance_plate_lens"],
             noise_sigma=optics_cfg["noise_sigma"],
+            use_lens=optics_cfg.get("use_lens", True),
         )
         return End2EndOptical(optical=optical, reconstruction_net=build_unet(config))
 

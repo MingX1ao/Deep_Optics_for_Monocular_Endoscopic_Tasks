@@ -1,44 +1,6 @@
-import math
-
 import numpy as np
 import torch
 import torch.nn.functional as F
-
-
-def generate_zernike_bases(n_modes: int, height: int, width: int) -> torch.Tensor:
-    y = torch.linspace(-1, 1, height)
-    x = torch.linspace(-1, 1, width)
-    yy, xx = torch.meshgrid(y, x, indexing="ij")
-    rho = torch.sqrt(xx.square() + yy.square())
-    theta = torch.atan2(yy, xx)
-    bases = []
-
-    count = 0
-    order = 0
-    while count < n_modes:
-        for azimuth in range(-order, order + 1, 2):
-            if count >= n_modes:
-                break
-            radial = torch.zeros_like(rho)
-            for k in range((order - abs(azimuth)) // 2 + 1):
-                coeff = ((-1) ** k) * math.factorial(order - k)
-                coeff /= (
-                    math.factorial(k)
-                    * math.factorial((order + abs(azimuth)) // 2 - k)
-                    * math.factorial((order - abs(azimuth)) // 2 - k)
-                )
-                radial += coeff * rho ** (order - 2 * k)
-            basis = torch.zeros_like(rho)
-            mask = rho <= 1.0
-            if azimuth >= 0:
-                basis[mask] = radial[mask] * torch.cos(azimuth * theta[mask])
-            else:
-                basis[mask] = radial[mask] * torch.sin(abs(azimuth) * theta[mask])
-            bases.append(basis)
-            count += 1
-        order += 1
-
-    return torch.stack(bases)
 
 
 def phase_shifts_from_height_map(

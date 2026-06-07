@@ -18,8 +18,6 @@ from .regularizers import make_regularizer
 class OpticalSystem(nn.Module):
     def __init__(
         self,
-        plate_mode: str,
-        plate_n_basis: int | None,
         plate_tolerance: float | None,
         plate_regularizer: str | None,
         wave_resolution: tuple[int, int] | list[int],
@@ -37,6 +35,7 @@ class OpticalSystem(nn.Module):
         depth_bins_m,
         distance_plate_lens: float,
         noise_sigma: float,
+        use_lens: bool = True,
     ):
         super().__init__()
         self.wave_resolution = wave_resolution
@@ -50,33 +49,32 @@ class OpticalSystem(nn.Module):
         self.distance_plate_lens = distance_plate_lens
         self.use_planar_incidence = use_planar_incidence
         self.noise_sigma = noise_sigma
+        self.use_lens = use_lens
 
         self.optical_plate = HeightMapElement(
             resolution=wave_resolution,
-            mode=plate_mode,
-            n_basis=plate_n_basis,
             wavelengths=wavelengths,
             refractive_indices=phase_plate_refractive_indices,
             height_tolerance=plate_tolerance,
             height_regularizer=make_regularizer(plate_regularizer),
             frequency_range=frequency_range,
         )
-        self.lens = FixedLens(wave_resolution, aperture_size, focal_length, optical_pixel_size)
+        self.lens = FixedLens(wave_resolution, aperture_size, focal_length, optical_pixel_size) if use_lens else None
 
     def compute_psf_and_reg(self, device: torch.device | None = None) -> tuple[torch.Tensor, torch.Tensor]:
         if device is None:
             device = next(self.parameters()).device
 
         if self.use_planar_incidence:
-            wave_before_lens = torch.ones(self.wave_resolution, dtype=torch.float32, device=device)
-            wave_before_lens = wave_before_lens.view(1, 1, *self.wave_resolution).expand(
+            incident_wave = torch.ones(self.wave_resolution, dtype=torch.float32, device=device)
+            incident_wave = incident_wave.view(1, 1, *self.wave_resolution).expand(
                 len(self.depth_bins_m),
                 len(self.wavelengths),
                 -1,
                 -1,
             )
         else:
-            wave_before_lens = spherical_wavefront(
+            incident_wave = spherical_wavefront(
                 self.wave_resolution,
                 self.optical_pixel_size,
                 self.wavelengths,
@@ -84,13 +82,17 @@ class OpticalSystem(nn.Module):
                 device=device,
             )
 
-        wave_after_lens = self.lens(wave_before_lens, self.wavelengths)
-        wave_before_plate = propagate_exact(
-            wave_after_lens,
-            self.distance_plate_lens,
-            self.optical_pixel_size,
-            self.wavelengths,
-        )
+        if self.use_lens:
+            wave_after_lens = self.lens(incident_wave, self.wavelengths)
+            wave_before_plate = propagate_exact(
+                wave_after_lens,
+                self.distance_plate_lens,
+                self.optical_pixel_size,
+                self.wavelengths,
+            )
+        else:
+            wave_before_plate = incident_wave
+
         wave_after_plate, phase_reg = self.optical_plate(wave_before_plate)
         wave_sensor = propagate_exact(
             wave_after_plate,
