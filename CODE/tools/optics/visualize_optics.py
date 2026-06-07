@@ -35,6 +35,12 @@ def main() -> None:
         psfs, _ = optical.compute_psf_and_reg(device)
 
     save_height_map(height_map, output_dir / "phase_plate_height.png")
+    save_phase_map(
+        height_map,
+        optical.wavelengths,
+        optical.phase_plate_refractive_indices,
+        output_dir / "phase_plate_phase.png",
+    )
     save_psf_grid(psfs.detach().cpu(), output_dir / "psf_grid.png")
     save_otf_grid(psfs.detach().cpu(), output_dir / "otf_grid.png")
 
@@ -78,6 +84,28 @@ def save_height_map(height_map: np.ndarray, output: Path) -> None:
     axis.set_ylabel("y pixel")
     colorbar = fig.colorbar(image, ax=axis)
     colorbar.set_label("height (um)")
+    fig.tight_layout()
+    fig.savefig(output, dpi=200)
+    plt.close(fig)
+
+
+def save_phase_map(height_map: np.ndarray, wavelengths, refractive_indices, output: Path) -> None:
+    wavelengths = np.asarray(wavelengths, dtype=np.float64)
+    refractive_indices = np.asarray(refractive_indices, dtype=np.float64)
+    phase = 2.0 * np.pi * (refractive_indices[:, None, None] - 1.0) * height_map[None, :, :] / wavelengths[:, None, None]
+    wrapped_phase = np.angle(np.exp(1j * phase))
+
+    channels = len(wavelengths)
+    fig, axes = plt.subplots(1, channels, figsize=(5 * channels, 4.5), squeeze=False)
+    for channel, axis in enumerate(axes[0]):
+        image = axis.imshow(wrapped_phase[channel], cmap="twilight", vmin=-np.pi, vmax=np.pi)
+        wavelength_nm = wavelengths[channel] * 1.0e9
+        axis.set_title(f"{wavelength_nm:.0f} nm")
+        axis.set_xlabel("x pixel")
+        axis.set_ylabel("y pixel")
+        colorbar = fig.colorbar(image, ax=axis)
+        colorbar.set_label("phase (rad)")
+    fig.suptitle("Wrapped Phase Modulation")
     fig.tight_layout()
     fig.savefig(output, dpi=200)
     plt.close(fig)

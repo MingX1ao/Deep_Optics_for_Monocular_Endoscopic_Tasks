@@ -15,7 +15,7 @@ data:
 optics:
   plate_tolerance: null
   plate_regularizer: laplace_l1
-  wave_resolution: [1023, 1023]
+  wave_resolution: [1024, 1024]
   wavelengths: [6.35e-7, 5.50e-7, 4.50e-7]
   sensor_distance: 5.0e-4
   sensor_resolution: [400, 400]
@@ -38,7 +38,7 @@ pretraining:
   lr: 1.0e-6
   weight_decay: 0.0
   image_loss_weight: 1.0
-  phase_regularization_weight: 0.01
+  phase_regularization_weight: 1.0
   image_beta: 0.05
   grad_clip: 1.0
   save_dir: outputs/phase_pretrain
