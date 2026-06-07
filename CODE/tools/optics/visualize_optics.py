@@ -1,4 +1,5 @@
 import argparse
+from datetime import datetime
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -6,35 +7,66 @@ import numpy as np
 import torch
 
 from deepoptics.optics.math_utils import psf_to_otf
-from deepoptics.training.runtime import build_model, load_config
+from deepoptics.training.runtime import build_optical_system, load_config
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Visualize phase plate height and PSF/OTF from an end2end config.")
+    parser = argparse.ArgumentParser(description="Visualize phase plate height and PSF/OTF from an optics config.")
     parser.add_argument("--config", required=True, type=Path)
-    parser.add_argument("--checkpoint", type=Path)
+    parser.add_argument("--checkpoint", type=Path, help="Path to best.pt/latest.pt, a run directory, or a legacy checkpoint.")
+    parser.add_argument("--checkpoint-name", default="best.pt", help="Checkpoint filename to use when --checkpoint is a run directory.")
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--run-id", help="Optional output directory name under --output.")
     parser.add_argument("--device", default="cpu")
     args = parser.parse_args()
 
     config = load_config(args.config)
-    if config["mode"] != "end2end":
-        raise ValueError("visualize_optics requires an end2end config")
-    config["device"] = args.device
     device = torch.device(args.device)
-    model = build_model(config).to(device)
+    optical = build_optical_system(config).to(device)
     if args.checkpoint is not None:
-        model.load_state_dict(torch.load(args.checkpoint, map_location=device))
-    model.eval()
-    args.output.mkdir(parents=True, exist_ok=True)
+        load_optical_checkpoint(optical, args.checkpoint, args.checkpoint_name, device)
+    optical.eval()
+    run_id = args.run_id or infer_run_id(args.checkpoint)
+    output_dir = args.output / run_id
+    output_dir.mkdir(parents=True, exist_ok=True)
 
     with torch.no_grad():
-        height_map = model.optical.optical_plate.height_map().detach().cpu().numpy()
-        psfs, _ = model.optical.compute_psf_and_reg(device)
+        height_map = optical.optical_plate.height_map().detach().cpu().numpy()
+        psfs, _ = optical.compute_psf_and_reg(device)
 
-    save_height_map(height_map, args.output / "phase_plate_height.png")
-    save_psf_grid(psfs.detach().cpu(), args.output / "psf_grid.png")
-    save_otf_grid(psfs.detach().cpu(), args.output / "otf_grid.png")
+    save_height_map(height_map, output_dir / "phase_plate_height.png")
+    save_psf_grid(psfs.detach().cpu(), output_dir / "psf_grid.png")
+    save_otf_grid(psfs.detach().cpu(), output_dir / "otf_grid.png")
+
+
+def infer_run_id(checkpoint: Path | None) -> str:
+    if checkpoint is None:
+        return datetime.now().strftime("%Y%m%d_%H%M%S")
+    if checkpoint.is_dir():
+        return checkpoint.name
+    if checkpoint.stem in {"best", "latest"}:
+        return checkpoint.parent.name
+    return checkpoint.stem
+
+
+def load_optical_checkpoint(optical, checkpoint: Path, checkpoint_name: str, device: torch.device) -> None:
+    path = checkpoint / checkpoint_name if checkpoint.is_dir() else checkpoint
+    state = torch.load(path, map_location=device)
+    if "optical_plate" in state:
+        optical.optical_plate.load_state_dict(state["optical_plate"])
+        return
+
+    state_dict = state.get("state_dict", state)
+    if any(key.startswith("optical.") for key in state_dict):
+        optical_state = {
+            key.removeprefix("optical."): value
+            for key, value in state_dict.items()
+            if key.startswith("optical.")
+        }
+        optical.load_state_dict(optical_state, strict=False)
+        return
+
+    optical.load_state_dict(state_dict, strict=False)
 
 
 def save_height_map(height_map: np.ndarray, output: Path) -> None:

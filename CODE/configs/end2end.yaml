@@ -35,7 +35,7 @@ optics:
   frequency_range: 0.8
   use_lens: false
   use_planar_incidence: false
-  depth_bins_m: [0.01, 0.0158489319, 0.0251188643, 0.0398107171, 0.0630957344, 0.1]
+  depth_bins_m: [0.001, 0.0023299861, 0.0054288352, 0.0126491106, 0.0294722520, 0.0686699375, 0.16]
   distance_plate_lens: 2.0e-3
   noise_sigma: 0.05
 

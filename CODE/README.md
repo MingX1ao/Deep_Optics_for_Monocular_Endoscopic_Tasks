@@ -66,6 +66,8 @@ PYTHONPATH=CODE python CODE/scripts/pretrain_phase_plate.py --config CODE/config
 
 The pretraining loss is image reconstruction plus optional phase regularization from the optical config. It does not use an explicit Fresnel-lens reference target.
 
+Each run writes to `pretraining.save_dir/<run_id>/` and saves `config.yaml`, `latest.pt`, `best.pt`, and `loss_curve.png`.
+
 ## Training
 
 Run the unified training entry point:
@@ -100,7 +102,8 @@ PYTHONPATH=CODE python CODE/tools/data_prep/check_nan_inf.py --input /path/to/np
 PYTHONPATH=CODE python CODE/tools/data_prep/depth_statistics.py --input dataset/DeletedModel/test/depths --scale 1.0e-3 --range-max 0.2 --plot depth_hist.png
 PYTHONPATH=CODE python CODE/tools/data_prep/make_blur_dataset.py --config CODE/configs/end2end.yaml --output outputs/cmos
 PYTHONPATH=CODE python CODE/tools/optics/check_sampling.py --config CODE/configs/end2end.yaml
-PYTHONPATH=CODE python CODE/tools/optics/visualize_optics.py --config CODE/configs/end2end.yaml --output outputs/optics --device cpu
+PYTHONPATH=CODE python CODE/tools/optics/visualize_optics.py --config CODE/configs/end2end.yaml --output outputs/optics --run-id baseline --device cpu
+PYTHONPATH=CODE python CODE/tools/optics/visualize_optics.py --config CODE/configs/phase_pretrain.yaml --checkpoint outputs/phase_pretrain/<run_id> --output outputs/optics --device cpu
 ```
 
 Evaluation and visualization:
