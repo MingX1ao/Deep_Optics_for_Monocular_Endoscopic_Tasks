@@ -159,6 +159,7 @@ def build_optical_system(config: dict) -> OpticalSystem:
         use_planar_incidence=optics_cfg["use_planar_incidence"],
         depth_bins_m=optics_cfg["depth_bins_m"],
         distance_plate_lens=optics_cfg["distance_plate_lens"],
+        distance_aperture_plate=optics_cfg.get("distance_aperture_plate", 0.0),
         noise_sigma=optics_cfg["noise_sigma"],
         use_lens=optics_cfg.get("use_lens", True),
     )

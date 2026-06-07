@@ -37,6 +37,7 @@ optics:
   use_planar_incidence: false
   depth_bins_m: [0.001, 0.0023299861, 0.0054288352, 0.0126491106, 0.0294722520, 0.0686699375, 0.16]
   distance_plate_lens: 2.0e-3
+  distance_aperture_plate: 1.0e-4
   noise_sigma: 0.05
 
 training:

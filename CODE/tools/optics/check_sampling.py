@@ -20,7 +20,10 @@ def main() -> None:
     sensor_resolution = min(config["sensor_resolution"])
     sensor_pixel_size = float(config["sensor_pixel_size"])
     use_lens = config.get("use_lens", True)
-    max_distance = sensor_distance + float(config["distance_plate_lens"]) if use_lens else sensor_distance
+    if use_lens:
+        max_distance = sensor_distance + float(config["distance_plate_lens"])
+    else:
+        max_distance = sensor_distance + float(config.get("distance_aperture_plate", 0.0))
 
     checks = {
         "angular_spectrum_distance": np.all(2 * n * dx**2 * np.sqrt(1 / wavelengths**2 - 1 / (4 * dx**2)) >= max_distance),

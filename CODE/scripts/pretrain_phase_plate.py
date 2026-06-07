@@ -123,7 +123,7 @@ def train_epoch(
     optical.train()
     totals = {"loss": 0.0, "image_loss": 0.0, "phase_reg": 0.0}
     batch_count = 0
-    progress = tqdm(loader, desc=f"Phase pretrain {epoch}/{pretrain_cfg['epochs']}", unit="batch")
+    progress = tqdm(loader, desc=f"Phase pretrain {epoch}/{pretrain_cfg['epochs']}", unit="batch", leave=False)
     for batch_index, batch in enumerate(progress, start=1):
         optimizer.zero_grad(set_to_none=True)
         loss, image_loss, phase_reg = compute_pretrain_loss(optical, batch, device, pretrain_cfg)

@@ -15,7 +15,7 @@ data:
 optics:
   plate_tolerance: null
   plate_regularizer: laplace_l1
-  wave_resolution: [1024, 1024]
+  wave_resolution: [1023, 1023]
   wavelengths: [6.35e-7, 5.50e-7, 4.50e-7]
   sensor_distance: 5.0e-4
   sensor_resolution: [400, 400]
@@ -25,19 +25,20 @@ optics:
   phase_plate_refractive_indices: [1.4568, 1.4599, 1.4648]
   focal_length: 2.1e-3
   aperture_size: 62.5e-6
-  frequency_range: 0.8
+  frequency_range: 1
   use_lens: false
   use_planar_incidence: false
   depth_bins_m: [0.001, 0.0023299861, 0.0054288352, 0.0126491106, 0.0294722520, 0.0686699375, 0.16]
   distance_plate_lens: 2.0e-3
+  distance_aperture_plate: 5.0e-4
   noise_sigma: 0.0
 
 pretraining:
   epochs: 5
-  lr: 1.0e-7
+  lr: 1.0e-6
   weight_decay: 0.0
   image_loss_weight: 1.0
-  phase_regularization_weight: 0
+  phase_regularization_weight: 0.01
   image_beta: 0.05
   grad_clip: 1.0
   save_dir: outputs/phase_pretrain

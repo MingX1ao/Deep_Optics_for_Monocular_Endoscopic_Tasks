@@ -85,7 +85,7 @@ optics:
   use_lens: false
 ```
 
-In this mode, the optical path is incident wavefront -> phase plate -> CMOS propagation. Setting `use_lens: true` restores the fixed-lens path.
+In this mode, the optical path is incident wavefront -> aperture -> free-space propagation over `optics.distance_aperture_plate` -> phase plate -> CMOS propagation. Setting `use_lens: true` restores the fixed-lens path.
 
 For pure network training, use:
 

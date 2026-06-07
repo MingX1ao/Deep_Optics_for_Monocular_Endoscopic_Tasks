@@ -44,7 +44,7 @@ def train(config: dict) -> None:
 
     for epoch in range(1, training_cfg["epochs"] + 1):
         model.train()
-        progress = tqdm(train_loader, desc=f"Epoch {epoch}/{training_cfg['epochs']}", unit="batch")
+        progress = tqdm(train_loader, desc=f"Epoch {epoch}/{training_cfg['epochs']}", unit="batch", leave=False)
         for batch in progress:
             image = batch["image"].to(device, non_blocking=True)
             depth_log = batch["depth_log"].to(device, non_blocking=True)

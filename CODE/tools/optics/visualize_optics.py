@@ -70,7 +70,17 @@ def load_optical_checkpoint(optical, checkpoint: Path, checkpoint_name: str, dev
 
 
 def save_height_map(height_map: np.ndarray, output: Path) -> None:
-    plt.imsave(output, height_map, cmap="viridis")
+    height_um = height_map * 1.0e6
+    fig, axis = plt.subplots(figsize=(6, 5))
+    image = axis.imshow(height_um, cmap="viridis")
+    axis.set_title("Phase Plate Height")
+    axis.set_xlabel("x pixel")
+    axis.set_ylabel("y pixel")
+    colorbar = fig.colorbar(image, ax=axis)
+    colorbar.set_label("height (um)")
+    fig.tight_layout()
+    fig.savefig(output, dpi=200)
+    plt.close(fig)
 
 
 def save_psf_grid(psfs: torch.Tensor, output: Path) -> None:

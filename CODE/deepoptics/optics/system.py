@@ -34,6 +34,7 @@ class OpticalSystem(nn.Module):
         use_planar_incidence: bool,
         depth_bins_m,
         distance_plate_lens: float,
+        distance_aperture_plate: float,
         noise_sigma: float,
         use_lens: bool = True,
     ):
@@ -50,6 +51,7 @@ class OpticalSystem(nn.Module):
         self.aperture_size = aperture_size
         self.depth_bins_m = depth_bins_m
         self.distance_plate_lens = distance_plate_lens
+        self.distance_aperture_plate = distance_aperture_plate
         self.use_planar_incidence = use_planar_incidence
         self.noise_sigma = noise_sigma
         self.use_lens = use_lens
@@ -96,7 +98,16 @@ class OpticalSystem(nn.Module):
                 self.wavelengths,
             )
         else:
-            wave_before_plate = incident_wave * self.aperture_mask
+            wave_after_aperture = incident_wave * self.aperture_mask
+            if self.distance_aperture_plate > 0:
+                wave_before_plate = propagate_exact(
+                    wave_after_aperture,
+                    self.distance_aperture_plate,
+                    self.optical_pixel_size,
+                    self.wavelengths,
+                )
+            else:
+                wave_before_plate = wave_after_aperture
 
         wave_after_plate, phase_reg = self.optical_plate(wave_before_plate)
         wave_sensor = propagate_exact(
