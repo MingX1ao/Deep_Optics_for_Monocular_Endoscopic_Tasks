@@ -10,8 +10,6 @@ data:
   batch_size: 5
   num_workers: 8
   val_split: 0.1
-  image_mean: [0.5757556672, 0.3358362719, 0.3960892773]
-  image_std: [0.1210773730, 0.0767679573, 0.0868891650]
   invalid_depth_value_m: 5.43656365691809
   max_valid_depth_m: 0.2
 

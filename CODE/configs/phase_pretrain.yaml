@@ -1,0 +1,43 @@
+seed: 7777
+device: cuda:0
+
+data:
+  dataset_root: dataset
+  split: test
+  cases: [DeletedModel, AirwayHollow]
+  depth_unit_scale: 1.0e-3
+  batch_size: 5
+  num_workers: 8
+  val_split: 0.1
+  invalid_depth_value_m: 5.43656365691809
+  max_valid_depth_m: 0.2
+
+optics:
+  plate_tolerance: null
+  plate_regularizer: laplace_l1
+  wave_resolution: [1024, 1024]
+  wavelengths: [6.35e-7, 5.50e-7, 4.50e-7]
+  sensor_distance: 5.0e-4
+  sensor_resolution: [400, 400]
+  optical_pixel_size: 5.0e-7
+  sensor_pixel_size: 1.e-6
+  refractive_indices: [1.4568, 1.4599, 1.4648]
+  phase_plate_refractive_indices: [1.4568, 1.4599, 1.4648]
+  focal_length: 2.1e-3
+  aperture_size: 62.5e-6
+  frequency_range: 0.8
+  use_lens: false
+  use_planar_incidence: false
+  depth_bins_m: [0.01, 0.0158489319, 0.0251188643, 0.0398107171, 0.0630957344, 0.1]
+  distance_plate_lens: 2.0e-3
+  noise_sigma: 0.0
+
+pretraining:
+  epochs: 10
+  lr: 1.0e-4
+  weight_decay: 0.0
+  image_loss_weight: 1.0
+  phase_regularization_weight: 1.0
+  image_beta: 0.05
+  grad_clip: 1.0
+  save_dir: outputs/phase_pretrain

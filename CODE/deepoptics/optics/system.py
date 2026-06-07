@@ -45,6 +45,9 @@ class OpticalSystem(nn.Module):
         self.optical_pixel_size = optical_pixel_size
         self.sensor_pixel_size = sensor_pixel_size
         self.refractive_indices = refractive_indices
+        self.phase_plate_refractive_indices = phase_plate_refractive_indices
+        self.focal_length = focal_length
+        self.aperture_size = aperture_size
         self.depth_bins_m = depth_bins_m
         self.distance_plate_lens = distance_plate_lens
         self.use_planar_incidence = use_planar_incidence

@@ -1,7 +1,7 @@
 import torch
 import torch.nn as nn
 
-from .blocks import ConvBlock, normalize_image, register_image_normalization
+from .blocks import ConvBlock
 from .unet import UNet
 
 
@@ -27,17 +27,13 @@ class LightAttentionUNet(nn.Module):
         num_conv: int,
         num_channels: int,
         in_channels: int,
-        image_mean: list[float] | None = None,
-        image_std: list[float] | None = None,
     ):
         super().__init__()
         self.attention = LightAttention(in_channels)
         self.feature = ConvBlock(1, in_channels, num_channels, kernel_size=7)
         self.unet = UNet(num_conv=num_conv, num_channels=num_channels, in_channels=num_channels)
-        register_image_normalization(self, image_mean, image_std)
 
     def forward(self, image: torch.Tensor) -> torch.Tensor:
         attention = self.attention(image)
-        image = normalize_image(self, image)
         feature = self.feature(image * attention + image)
         return self.unet(feature)

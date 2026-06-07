@@ -132,28 +132,7 @@ def set_seed(seed: int) -> None:
 
 def build_model(config: dict) -> torch.nn.Module:
     if config["mode"] == "end2end":
-        optics_cfg = config["optics"]
-        optical = OpticalSystem(
-            plate_tolerance=optics_cfg.get("plate_tolerance"),
-            plate_regularizer=optics_cfg.get("plate_regularizer"),
-            wave_resolution=optics_cfg["wave_resolution"],
-            wavelengths=optics_cfg["wavelengths"],
-            sensor_distance=optics_cfg["sensor_distance"],
-            sensor_resolution=optics_cfg["sensor_resolution"],
-            optical_pixel_size=optics_cfg["optical_pixel_size"],
-            sensor_pixel_size=optics_cfg["sensor_pixel_size"],
-            refractive_indices=optics_cfg["refractive_indices"],
-            phase_plate_refractive_indices=optics_cfg["phase_plate_refractive_indices"],
-            focal_length=optics_cfg["focal_length"],
-            aperture_size=optics_cfg["aperture_size"],
-            frequency_range=optics_cfg["frequency_range"],
-            use_planar_incidence=optics_cfg["use_planar_incidence"],
-            depth_bins_m=optics_cfg["depth_bins_m"],
-            distance_plate_lens=optics_cfg["distance_plate_lens"],
-            noise_sigma=optics_cfg["noise_sigma"],
-            use_lens=optics_cfg.get("use_lens", True),
-        )
-        return End2EndOptical(optical=optical, reconstruction_net=build_unet(config))
+        return End2EndOptical(optical=build_optical_system(config), reconstruction_net=build_unet(config))
 
     if config["mode"] == "unet":
         return build_unet(config)
@@ -161,16 +140,37 @@ def build_model(config: dict) -> torch.nn.Module:
     raise ValueError(f"Unsupported training mode: {config['mode']}")
 
 
+def build_optical_system(config: dict) -> OpticalSystem:
+    optics_cfg = config["optics"]
+    return OpticalSystem(
+        plate_tolerance=optics_cfg.get("plate_tolerance"),
+        plate_regularizer=optics_cfg.get("plate_regularizer"),
+        wave_resolution=optics_cfg["wave_resolution"],
+        wavelengths=optics_cfg["wavelengths"],
+        sensor_distance=optics_cfg["sensor_distance"],
+        sensor_resolution=optics_cfg["sensor_resolution"],
+        optical_pixel_size=optics_cfg["optical_pixel_size"],
+        sensor_pixel_size=optics_cfg["sensor_pixel_size"],
+        refractive_indices=optics_cfg["refractive_indices"],
+        phase_plate_refractive_indices=optics_cfg["phase_plate_refractive_indices"],
+        focal_length=optics_cfg["focal_length"],
+        aperture_size=optics_cfg["aperture_size"],
+        frequency_range=optics_cfg["frequency_range"],
+        use_planar_incidence=optics_cfg["use_planar_incidence"],
+        depth_bins_m=optics_cfg["depth_bins_m"],
+        distance_plate_lens=optics_cfg["distance_plate_lens"],
+        noise_sigma=optics_cfg["noise_sigma"],
+        use_lens=optics_cfg.get("use_lens", True),
+    )
+
+
 def build_unet(config: dict) -> UNet:
     model_cfg = config["model"]
-    data_cfg = config["data"]
     architecture = model_cfg["architecture"]
     kwargs = {
         "num_conv": model_cfg["num_conv"],
         "num_channels": model_cfg["num_channels"],
         "in_channels": model_cfg["in_channels"],
-        "image_mean": data_cfg.get("image_mean"),
-        "image_std": data_cfg.get("image_std"),
     }
     if architecture == "unet":
         return UNet(**kwargs)

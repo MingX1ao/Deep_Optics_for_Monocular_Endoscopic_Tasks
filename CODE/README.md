@@ -10,6 +10,35 @@ The legacy experiment snapshot remains in `../20251212/`. New development should
 - `configs/`: YAML experiment configs
 - `scripts/`: command-line entry points
 - `tools/`: data preparation, evaluation, and visualization utilities
+- `others/`: legacy helper scripts kept as references, not part of the current training path
+
+## Data Contract
+
+Training now expects image/depth samples in this layout:
+
+```text
+dataset/
+  <case>/
+    <split>/
+      images/
+        frame_000000.png
+      depths/
+        frame_000000.npy
+```
+
+The configured cases and split live in `configs/*.yaml`:
+
+```yaml
+data:
+  dataset_root: dataset
+  split: test
+  cases: [DeletedModel, AirwayHollow]
+  depth_unit_scale: 1.0e-3
+```
+
+RGB images are loaded as `float32` in `[0, 1]`. Depth `.npy` files are stored in millimeters and converted to meters at load time through `depth_unit_scale`. The rest of the training and optics code uses `depth_m`, `depth_log`, and `depth_bins_m`.
+
+The reconstruction networks no longer apply per-channel mean/std normalization. This avoids coupling training to dataset-specific color statistics and preserves cross-channel intensity ratios used by the optical simulation.
 
 ## Environment
 
@@ -23,10 +52,19 @@ or run commands explicitly:
 
 ```bash
 /home/WangJH/miniforge3/bin/conda run -n deepoptics python -m compileall -q CODE/deepoptics CODE/scripts CODE/tools
-PYTHONPATH=CODE /home/WangJH/miniforge3/bin/conda run -n deepoptics python CODE/scripts/check_model.py --config CODE/configs/debug_cpu.yaml
 ```
 
 GPU access may require running outside the tool sandbox.
+
+## Phase Plate Pretraining
+
+Pretraining learns only the phase modulation plate. It removes the depth reconstruction network and optimizes the optical plate so the CMOS image formed by the optical system reconstructs the original RGB image:
+
+```bash
+PYTHONPATH=CODE python CODE/scripts/pretrain_phase_plate.py --config CODE/configs/phase_pretrain.yaml
+```
+
+The pretraining loss is image reconstruction plus optional phase regularization from the optical config. It does not use an explicit Fresnel-lens reference target.
 
 ## Training
 
@@ -38,18 +76,31 @@ PYTHONPATH=CODE python CODE/scripts/train.py --config CODE/configs/end2end.yaml
 
 Training uses `data.val_split` and `training.eval_interval` from the config to run validation.
 
-## Utilities
+`configs/end2end.yaml` currently uses the lens-free optical path:
 
-Data preparation:
+```yaml
+optics:
+  use_lens: false
+```
+
+In this mode, the optical path is incident wavefront -> phase plate -> CMOS propagation. Setting `use_lens: true` restores the fixed-lens path.
+
+For pure network training, use:
 
 ```bash
-PYTHONPATH=CODE python CODE/tools/data_prep/compute_rgb_stats.py --input /path/to/RGB
-PYTHONPATH=CODE python CODE/tools/data_prep/png_to_npy.py --input /path/to/png --output /path/to/npy
-PYTHONPATH=CODE python CODE/tools/data_prep/crop_resize_dataset.py --input /path/to/dataset --output /path/to/output --crop-height 288 --crop-width 512 --output-height 576 --output-width 1024
+PYTHONPATH=CODE python CODE/scripts/train.py --config CODE/configs/network.yml
+```
+
+## Utilities
+
+Current data and optics helpers:
+
+```bash
 PYTHONPATH=CODE python CODE/tools/data_prep/check_nan_inf.py --input /path/to/npy
-PYTHONPATH=CODE python CODE/tools/data_prep/depth_statistics.py --input /path/to/DEPTH --plot depth_hist.png
-PYTHONPATH=CODE python CODE/tools/data_prep/generate_reflection_mask.py --input /path/to/RGB --output /path/to/MASK
-PYTHONPATH=CODE python CODE/tools/data_prep/inpaint_reflections.py --rgb /path/to/RGB --mask /path/to/MASK --output /path/to/CLEAN
+PYTHONPATH=CODE python CODE/tools/data_prep/depth_statistics.py --input dataset/DeletedModel/test/depths --scale 1.0e-3 --range-max 0.2 --plot depth_hist.png
+PYTHONPATH=CODE python CODE/tools/data_prep/make_blur_dataset.py --config CODE/configs/end2end.yaml --output outputs/cmos
+PYTHONPATH=CODE python CODE/tools/optics/check_sampling.py --config CODE/configs/end2end.yaml
+PYTHONPATH=CODE python CODE/tools/optics/visualize_optics.py --config CODE/configs/end2end.yaml --output outputs/optics --device cpu
 ```
 
 Evaluation and visualization:
@@ -59,3 +110,5 @@ PYTHONPATH=CODE python CODE/tools/evaluation/evaluate_depth_folder.py --gt /path
 PYTHONPATH=CODE python CODE/tools/visualization/save_depth_preview.py --input depth.npy --output preview.png
 PYTHONPATH=CODE python CODE/tools/visualization/compare_depth_prediction.py --gt gt_depth.npy --pred pred.npy --rgb rgb.npy --output compare.png
 ```
+
+Older conversion, reflection-mask, inpainting, and renaming scripts were removed from `CODE/tools` because the current dataset contract reads PNG images and `.npy` depth files directly. Historical versions are available under `CODE/others/` if needed for reference.
