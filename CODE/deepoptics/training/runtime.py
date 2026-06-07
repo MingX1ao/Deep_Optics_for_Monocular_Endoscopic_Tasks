@@ -4,6 +4,7 @@ import re
 from pathlib import Path
 
 import numpy as np
+from PIL import Image
 import torch
 from torch.utils.data import DataLoader, Dataset
 from tqdm import tqdm
@@ -16,45 +17,40 @@ from deepoptics.optics import OpticalSystem
 class DepthImageDataset(Dataset):
     def __init__(
         self,
-        image_dir: str | Path,
-        depth_dir: str | Path | None,
+        dataset_root: str | Path,
+        split: str,
+        cases: list[str],
         max_valid_depth_m: float,
         invalid_depth_value_m: float,
         require_depth: bool,
+        depth_unit_scale: float = 1.0,
     ):
-        self.image_dir = Path(image_dir)
-        self.depth_dir = Path(depth_dir) if depth_dir is not None else None
+        self.dataset_root = Path(dataset_root)
+        self.split = split
+        self.cases = cases
         self.max_valid_depth_m = max_valid_depth_m
         self.invalid_depth_value_m = invalid_depth_value_m
         self.require_depth = require_depth
+        self.depth_unit_scale = depth_unit_scale
+        self.samples = self._discover_samples()
 
-        self.image_paths = sorted(
-            self.image_dir.glob("*.npy"),
-            key=lambda path: [int(part) if part.isdigit() else part.lower() for part in re.split(r"([0-9]+)", str(path))],
-        )
-        if not self.image_paths:
-            raise FileNotFoundError(f"No .npy images found in {self.image_dir}")
+        if not self.samples:
+            raise FileNotFoundError("No paired samples found for the configured dataset")
 
     def __len__(self) -> int:
-        return len(self.image_paths)
+        return len(self.samples)
 
     def __getitem__(self, index: int) -> dict[str, torch.Tensor | str]:
-        image_path = self.image_paths[index]
-        image = np.load(image_path).astype(np.float32)
+        image_path, depth_path, sample_id = self.samples[index]
+        image = self._load_image(image_path)
         image = self._to_chw(image)
         sample = {
             "image": torch.from_numpy(image) / 255.0,
-            "sample_id": image_path.name,
+            "sample_id": sample_id,
         }
 
         if self.require_depth:
-            if self.depth_dir is None:
-                raise ValueError("depth_dir is required when require_depth is true")
-            depth_path = self.depth_dir / image_path.name.replace(".npy", "_depth.npy")
-            if not depth_path.exists():
-                raise FileNotFoundError(f"Missing depth file for {image_path}: {depth_path}")
-
-            depth_m = np.load(depth_path).astype(np.float32)
+            depth_m = np.load(depth_path).astype(np.float32) * self.depth_unit_scale
             valid_mask = np.isfinite(depth_m) & (depth_m > 0.0) & (depth_m < self.max_valid_depth_m)
             depth_m = np.where(valid_mask, depth_m, self.invalid_depth_value_m).astype(np.float32)
             if depth_m.ndim == 2:
@@ -66,6 +62,31 @@ class DepthImageDataset(Dataset):
 
         return sample
 
+    def _discover_samples(self) -> list[tuple[Path, Path, str]]:
+        samples = []
+        for case in self.cases:
+            split_dir = self.dataset_root / case / self.split
+            image_dir = split_dir / "images"
+            depth_dir = split_dir / "depths"
+            if not image_dir.is_dir():
+                raise FileNotFoundError(f"Missing image directory: {image_dir}")
+            if self.require_depth and not depth_dir.is_dir():
+                raise FileNotFoundError(f"Missing depth directory: {depth_dir}")
+
+            for image_path in sorted(image_dir.glob("*.png"), key=lambda path: self._natural_key(path.name)):
+                depth_path = depth_dir / f"{image_path.stem}.npy"
+                if self.require_depth and not depth_path.exists():
+                    raise FileNotFoundError(f"Missing depth file for {image_path}: {depth_path}")
+                sample_id = f"{case}/{self.split}/{image_path.stem}"
+                samples.append((image_path, depth_path, sample_id))
+
+        return sorted(samples, key=lambda item: self._natural_key(item[2]))
+
+    @staticmethod
+    def _load_image(path: Path) -> np.ndarray:
+        image = Image.open(path).convert("RGB")
+        return np.asarray(image, dtype=np.float32)
+
     @staticmethod
     def _to_chw(image: np.ndarray) -> np.ndarray:
         if image.ndim == 3 and image.shape[2] == 3:
@@ -73,6 +94,22 @@ class DepthImageDataset(Dataset):
         if image.ndim == 3 and image.shape[0] == 3:
             return image
         raise ValueError(f"Expected image shape [H,W,3] or [3,H,W], got {image.shape}")
+
+    @staticmethod
+    def _natural_key(text: str):
+        return [int(part) if part.isdigit() else part.lower() for part in re.split(r"([0-9]+)", str(text))]
+
+
+def build_dataset(data_cfg: dict, require_depth: bool) -> DepthImageDataset:
+    return DepthImageDataset(
+        dataset_root=data_cfg["dataset_root"],
+        split=data_cfg["split"],
+        cases=data_cfg["cases"],
+        depth_unit_scale=data_cfg.get("depth_unit_scale", 1.0),
+        max_valid_depth_m=data_cfg["max_valid_depth_m"],
+        invalid_depth_value_m=data_cfg["invalid_depth_value_m"],
+        require_depth=require_depth,
+    )
 
 
 def load_config(path: str | Path) -> dict:

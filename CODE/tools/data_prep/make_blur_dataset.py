@@ -7,7 +7,7 @@ from torch.utils.data import DataLoader
 from tqdm import tqdm
 
 from deepoptics.optics.math_utils import depth_indices
-from deepoptics.training.runtime import DepthImageDataset, build_model, load_config
+from deepoptics.training.runtime import build_dataset, build_model, load_config
 
 
 def main() -> None:
@@ -23,13 +23,7 @@ def main() -> None:
 
     device = torch.device(config["device"])
     data_cfg = config["data"]
-    dataset = DepthImageDataset(
-        image_dir=data_cfg["image_dir"],
-        depth_dir=data_cfg["depth_dir"],
-        max_valid_depth_m=data_cfg["max_valid_depth_m"],
-        invalid_depth_value_m=data_cfg["invalid_depth_value_m"],
-        require_depth=True,
-    )
+    dataset = build_dataset(data_cfg, require_depth=True)
     loader = DataLoader(dataset, batch_size=data_cfg["batch_size"], shuffle=False, num_workers=data_cfg["num_workers"])
     model = build_model(config).to(device)
     if args.checkpoint is not None:
@@ -46,7 +40,9 @@ def main() -> None:
             cmos = model.optical.form_cmos_image(image, psfs, depth_index)
             for index, sample_id in enumerate(batch["sample_id"]):
                 array = cmos[index].permute(1, 2, 0).cpu().numpy().astype(np.float32)
-                np.save(args.output / sample_id, array)
+                path = args.output / f"{sample_id}.npy"
+                path.parent.mkdir(parents=True, exist_ok=True)
+                np.save(path, array)
 
 
 if __name__ == "__main__":

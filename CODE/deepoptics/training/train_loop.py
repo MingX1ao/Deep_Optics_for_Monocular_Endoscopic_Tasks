@@ -4,7 +4,7 @@ import torch
 from torch.utils.data import DataLoader, random_split
 from tqdm import tqdm
 
-from .runtime import DepthImageDataset, build_model, evaluate_model, sanitize_gradients, set_seed
+from .runtime import build_dataset, build_model, evaluate_model, sanitize_gradients, set_seed
 
 
 def train(config: dict) -> None:
@@ -12,13 +12,7 @@ def train(config: dict) -> None:
     device = torch.device(config["device"])
 
     data_cfg = config["data"]
-    dataset = DepthImageDataset(
-        image_dir=data_cfg["image_dir"],
-        depth_dir=data_cfg["depth_dir"],
-        max_valid_depth_m=data_cfg["max_valid_depth_m"],
-        invalid_depth_value_m=data_cfg["invalid_depth_value_m"],
-        require_depth=True,
-    )
+    dataset = build_dataset(data_cfg, require_depth=True)
     val_count = int(len(dataset) * data_cfg["val_split"])
     train_count = len(dataset) - val_count
     train_set, val_set = random_split(

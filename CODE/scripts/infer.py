@@ -6,7 +6,7 @@ import torch
 from torch.utils.data import DataLoader
 from tqdm import tqdm
 
-from deepoptics.training.runtime import DepthImageDataset, build_model, load_config
+from deepoptics.training.runtime import build_dataset, build_model, load_config
 
 
 def main() -> None:
@@ -21,13 +21,7 @@ def main() -> None:
     device = torch.device(config["device"])
     data_cfg = config["data"]
     require_depth = config["mode"] == "end2end"
-    dataset = DepthImageDataset(
-        image_dir=data_cfg["image_dir"],
-        depth_dir=data_cfg["depth_dir"],
-        max_valid_depth_m=data_cfg["max_valid_depth_m"],
-        invalid_depth_value_m=data_cfg["invalid_depth_value_m"],
-        require_depth=require_depth,
-    )
+    dataset = build_dataset(data_cfg, require_depth=require_depth)
     loader = DataLoader(dataset, batch_size=data_cfg["batch_size"], shuffle=False, num_workers=data_cfg["num_workers"])
 
     model = build_model(config).to(device)
@@ -55,13 +49,17 @@ def main() -> None:
 def save_depth_batch(depth: torch.Tensor, sample_ids: list[str], output_dir: Path) -> None:
     for index, sample_id in enumerate(sample_ids):
         array = depth[index].squeeze(0).detach().cpu().numpy().astype(np.float16)
-        np.save(output_dir / sample_id.replace(".npy", "_predicted_depth.npy"), array)
+        path = output_dir / f"{sample_id}_predicted_depth.npy"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        np.save(path, array)
 
 
 def save_cmos_batch(cmos: torch.Tensor, sample_ids: list[str], output_dir: Path) -> None:
     for index, sample_id in enumerate(sample_ids):
         array = cmos[index].permute(1, 2, 0).detach().cpu().numpy().astype(np.float32)
-        np.save(output_dir / sample_id.replace(".npy", "_cmos.npy"), array)
+        path = output_dir / f"{sample_id}_cmos.npy"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        np.save(path, array)
 
 
 if __name__ == "__main__":

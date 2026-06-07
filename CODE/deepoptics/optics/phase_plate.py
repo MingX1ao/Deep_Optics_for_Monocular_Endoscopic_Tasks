@@ -27,13 +27,16 @@ class HeightMapElement(nn.Module):
         freq_dim = int(self.height * frequency_range)
         self.params_real = nn.Parameter(torch.zeros(1, 1, freq_dim, freq_dim, dtype=torch.float32))
         self.params_imag = nn.Parameter(torch.zeros(1, 1, freq_dim, freq_dim, dtype=torch.float32))
-        self.padding_width = (self.height - freq_dim) // 2
+        pad_total = self.height - freq_dim
+        pad_before = pad_total // 2
+        pad_after = pad_total - pad_before
+        self.padding = [pad_before, pad_after, pad_before, pad_after]
 
     def height_map(self) -> torch.Tensor:
         coeffs = torch.complex(self.params_real, self.params_imag)
         padded = F.pad(
             coeffs,
-            [self.padding_width, self.padding_width, self.padding_width, self.padding_width],
+            self.padding,
         )
         return torch.fft.ifft2(torch.fft.ifftshift(padded)).real.squeeze(0).squeeze(0)
 

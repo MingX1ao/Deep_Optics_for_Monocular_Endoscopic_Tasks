@@ -3,13 +3,15 @@ device: cuda:0
 mode: unet
 
 data:
-  image_dir: /data/WangJH/dataset/final_dataset/train/realexp/RGB
-  depth_dir: /data/WangJH/dataset/final_dataset/train/realexp/DEPTH
+  dataset_root: dataset
+  split: test
+  cases: [DeletedModel, AirwayHollow]
+  depth_unit_scale: 1.0e-3
   batch_size: 5
   num_workers: 8
   val_split: 0.1
-  image_mean: [0.6246530821, 0.4030034054, 0.3090641625]
-  image_std: [0.2190056103, 0.1841081096, 0.1531163487]
+  image_mean: [0.5757556672, 0.3358362719, 0.3960892773]
+  image_std: [0.1210773730, 0.0767679573, 0.0868891650]
   invalid_depth_value_m: 5.43656365691809
   max_valid_depth_m: 0.2
 

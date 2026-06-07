@@ -46,18 +46,3 @@ class DecoderBlock(nn.Module):
         tensor = self.upsample(tensor)
         tensor = F.leaky_relu(self.channel_projection(tensor), inplace=True)
         return self.block(torch.cat((tensor, skip), dim=1))
-
-
-def register_image_normalization(module: nn.Module, image_mean, image_std) -> None:
-    if image_mean is not None and image_std is not None:
-        module.register_buffer("image_mean", torch.tensor(image_mean, dtype=torch.float32).view(1, 3, 1, 1))
-        module.register_buffer("image_std", torch.tensor(image_std, dtype=torch.float32).view(1, 3, 1, 1))
-    else:
-        module.image_mean = None
-        module.image_std = None
-
-
-def normalize_image(module: nn.Module, image: torch.Tensor) -> torch.Tensor:
-    if module.image_mean is not None and module.image_std is not None:
-        return (image - module.image_mean) / module.image_std
-    return image
