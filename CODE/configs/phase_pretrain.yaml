@@ -34,7 +34,7 @@ optics:
 
 pretraining:
   epochs: 5
-  lr: 1.0e-7
+  lr: 1.0e-6
   weight_decay: 0.0
   image_loss_weight: 1.0
   phase_regularization_weight: 1.0

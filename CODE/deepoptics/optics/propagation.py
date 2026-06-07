@@ -12,8 +12,8 @@ def propagate_exact(
     batch, channels, height_orig, width_orig = input_field.shape
     device = input_field.device
 
-    height_pad = height_orig // 2
-    width_pad = width_orig // 2
+    height_pad = height_orig
+    width_pad = width_orig
     height = height_orig + 2 * height_pad
     width = width_orig + 2 * width_pad
     padded = F.pad(input_field, (width_pad, width_pad, height_pad, height_pad))

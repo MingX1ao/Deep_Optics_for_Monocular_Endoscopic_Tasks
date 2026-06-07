@@ -1,7 +1,7 @@
 import torch
 import torch.nn as nn
 
-from .lens import FixedLens
+from .lens import FixedLens, circular_aperture_mask
 from .math_utils import (
     add_gaussian_noise,
     depth_dependent_convolution,
@@ -63,6 +63,8 @@ class OpticalSystem(nn.Module):
             frequency_range=frequency_range,
         )
         self.lens = FixedLens(wave_resolution, aperture_size, focal_length, optical_pixel_size) if use_lens else None
+        aperture_mask, _ = circular_aperture_mask(wave_resolution, aperture_size, optical_pixel_size)
+        self.register_buffer("aperture_mask", aperture_mask.view(1, 1, *aperture_mask.shape), persistent=False)
 
     def compute_psf_and_reg(self, device: torch.device | None = None) -> tuple[torch.Tensor, torch.Tensor]:
         if device is None:
@@ -94,7 +96,7 @@ class OpticalSystem(nn.Module):
                 self.wavelengths,
             )
         else:
-            wave_before_plate = incident_wave
+            wave_before_plate = incident_wave * self.aperture_mask
 
         wave_after_plate, phase_reg = self.optical_plate(wave_before_plate)
         wave_sensor = propagate_exact(

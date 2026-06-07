@@ -1,6 +1,21 @@
 import torch
 
 
+def circular_aperture_mask(
+    wave_resolution: tuple[int, int] | list[int],
+    aperture_size: float,
+    pixel_size: float,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    height, width = wave_resolution
+    radius = aperture_size / 2
+    y = torch.linspace(-height * pixel_size / 2, height * pixel_size / 2, height)
+    x = torch.linspace(-width * pixel_size / 2, width * pixel_size / 2, width)
+    yy, xx = torch.meshgrid(y, x, indexing="ij")
+    r2 = yy.square() + xx.square()
+    mask = (r2 <= radius**2).float()
+    return mask, r2
+
+
 class FixedLens:
     def __init__(
         self,
@@ -9,14 +24,8 @@ class FixedLens:
         focal_length: float,
         pixel_size: float,
     ):
-        grid_size = min(wave_resolution)
-        radius = aperture_size / 2
-        x = torch.linspace(-grid_size * pixel_size / 2, grid_size * pixel_size / 2, grid_size)
-        xx, yy = torch.meshgrid(x, x, indexing="ij")
-
         self.focal_length = focal_length
-        self.r2 = xx.square() + yy.square()
-        self.lens_mask = (self.r2 <= radius**2).float()
+        self.lens_mask, self.r2 = circular_aperture_mask(wave_resolution, aperture_size, pixel_size)
 
     def __call__(self, input_field: torch.Tensor, wavelengths) -> torch.Tensor:
         device = input_field.device
