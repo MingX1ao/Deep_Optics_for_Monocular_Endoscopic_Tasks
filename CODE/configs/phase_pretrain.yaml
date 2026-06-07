@@ -23,14 +23,14 @@ optics:
   sensor_pixel_size: 1.e-6
   refractive_indices: [1.4568, 1.4599, 1.4648]
   phase_plate_refractive_indices: [1.4568, 1.4599, 1.4648]
-  focal_length: 2.1e-3
+  focal_length: 0.175e-3
   aperture_size: 62.5e-6
-  frequency_range: 1
+  frequency_range: 0.8
   use_lens: false
   use_planar_incidence: false
   depth_bins_m: [0.001, 0.0023299861, 0.0054288352, 0.0126491106, 0.0294722520, 0.0686699375, 0.16]
   distance_plate_lens: 2.0e-3
-  distance_aperture_plate: 5.0e-4
+  distance_aperture_plate: 0.0e-4
   noise_sigma: 0.0
 
 pretraining:

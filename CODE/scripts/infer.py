@@ -6,18 +6,19 @@ import torch
 from torch.utils.data import DataLoader
 from tqdm import tqdm
 
-from deepoptics.training.runtime import build_dataset, build_model, load_config
+from deepoptics.training.runtime import build_dataset, build_model, load_config_for_checkpoint, load_model_checkpoint_state
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run DeepOptics inference.")
-    parser.add_argument("--config", required=True, type=Path)
+    parser.add_argument("--config", type=Path, help="Path to YAML config. Optional when --checkpoint is a run directory with config.yaml.")
     parser.add_argument("--checkpoint", required=True, type=Path)
+    parser.add_argument("--checkpoint-name", default="best.pt", help="Checkpoint filename to use when --checkpoint is a run directory.")
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--save-cmos", type=Path)
     args = parser.parse_args()
 
-    config = load_config(args.config)
+    config = load_config_for_checkpoint(args.config, args.checkpoint)
     device = torch.device(config["device"])
     data_cfg = config["data"]
     require_depth = config["mode"] == "end2end"
@@ -25,7 +26,7 @@ def main() -> None:
     loader = DataLoader(dataset, batch_size=data_cfg["batch_size"], shuffle=False, num_workers=data_cfg["num_workers"])
 
     model = build_model(config).to(device)
-    model.load_state_dict(torch.load(args.checkpoint, map_location=device))
+    model.load_state_dict(load_model_checkpoint_state(args.checkpoint, device, args.checkpoint_name))
     model.eval()
 
     args.output.mkdir(parents=True, exist_ok=True)

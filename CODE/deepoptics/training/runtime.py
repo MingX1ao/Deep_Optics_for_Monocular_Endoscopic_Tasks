@@ -117,6 +117,38 @@ def load_config(path: str | Path) -> dict:
         return yaml.safe_load(handle)
 
 
+def load_config_for_checkpoint(config_path: str | Path | None, checkpoint_path: str | Path | None) -> dict:
+    run_dir = checkpoint_run_dir(checkpoint_path)
+    if run_dir is not None:
+        run_config = run_dir / "config.yaml"
+        if run_config.is_file():
+            return load_config(run_config)
+
+    if config_path is None:
+        raise ValueError("--config is required unless --checkpoint points to a run directory or run checkpoint with config.yaml")
+    return load_config(config_path)
+
+
+def resolve_checkpoint_path(checkpoint_path: str | Path, checkpoint_name: str = "best.pt") -> Path:
+    checkpoint = Path(checkpoint_path)
+    path = checkpoint / checkpoint_name if checkpoint.is_dir() else checkpoint
+    if not path.is_file():
+        raise FileNotFoundError(f"Checkpoint not found: {path}")
+    return path
+
+
+def load_model_checkpoint_state(checkpoint_path: str | Path, device: torch.device, checkpoint_name: str = "best.pt") -> dict:
+    state = torch.load(resolve_checkpoint_path(checkpoint_path, checkpoint_name), map_location=device)
+    return state.get("model", state.get("state_dict", state))
+
+
+def checkpoint_run_dir(checkpoint_path: str | Path | None) -> Path | None:
+    if checkpoint_path is None:
+        return None
+    checkpoint = Path(checkpoint_path)
+    return checkpoint if checkpoint.is_dir() else checkpoint.parent
+
+
 def set_seed(seed: int) -> None:
     torch.manual_seed(seed)
     torch.cuda.manual_seed(seed)

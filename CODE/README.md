@@ -78,6 +78,8 @@ PYTHONPATH=CODE python CODE/scripts/train.py --config CODE/configs/end2end.yaml
 
 Training uses `data.val_split` and `training.eval_interval` from the config to run validation.
 
+Each run writes to `training.save_dir/<run_id>/` and saves `config.yaml`, `latest.pt`, `best.pt`, and `loss_curve.png`.
+
 `configs/end2end.yaml` currently uses the lens-free optical path:
 
 ```yaml
@@ -101,9 +103,10 @@ Current data and optics helpers:
 PYTHONPATH=CODE python CODE/tools/data_prep/check_nan_inf.py --input /path/to/npy
 PYTHONPATH=CODE python CODE/tools/data_prep/depth_statistics.py --input dataset/DeletedModel/test/depths --scale 1.0e-3 --range-max 0.2 --plot depth_hist.png
 PYTHONPATH=CODE python CODE/tools/data_prep/make_blur_dataset.py --config CODE/configs/end2end.yaml --output outputs/cmos
+PYTHONPATH=CODE python CODE/scripts/compare_cmos_images.py --checkpoint outputs/phase_pretrain/<run_id> --output outputs/cmos_compare --num-samples 8 --device cuda
 PYTHONPATH=CODE python CODE/tools/optics/check_sampling.py --config CODE/configs/end2end.yaml
-PYTHONPATH=CODE python CODE/tools/optics/visualize_optics.py --config CODE/configs/end2end.yaml --output outputs/optics --run-id baseline --device cpu
-PYTHONPATH=CODE python CODE/tools/optics/visualize_optics.py --config CODE/configs/phase_pretrain.yaml --checkpoint outputs/phase_pretrain/<run_id> --output outputs/optics --device cpu
+PYTHONPATH=CODE python CODE/tools/optics/visualize_optics.py --config CODE/configs/end2end.yaml --output outputs/optics --run-id baseline --device cuda
+PYTHONPATH=CODE python CODE/tools/optics/visualize_optics.py --checkpoint outputs/phase_pretrain/<run_id> --output outputs/optics --device cuda
 ```
 
 Evaluation and visualization:

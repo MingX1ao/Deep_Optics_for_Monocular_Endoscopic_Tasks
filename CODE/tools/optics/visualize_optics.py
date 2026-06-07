@@ -7,12 +7,12 @@ import numpy as np
 import torch
 
 from deepoptics.optics.math_utils import psf_to_otf
-from deepoptics.training.runtime import build_optical_system, load_config
+from deepoptics.training.runtime import build_optical_system, load_config_for_checkpoint, resolve_checkpoint_path
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Visualize phase plate height and PSF/OTF from an optics config.")
-    parser.add_argument("--config", required=True, type=Path)
+    parser.add_argument("--config", type=Path, help="Path to YAML config. Optional when --checkpoint is a run directory with config.yaml.")
     parser.add_argument("--checkpoint", type=Path, help="Path to best.pt/latest.pt, a run directory, or a legacy checkpoint.")
     parser.add_argument("--checkpoint-name", default="best.pt", help="Checkpoint filename to use when --checkpoint is a run directory.")
     parser.add_argument("--output", required=True, type=Path)
@@ -20,7 +20,7 @@ def main() -> None:
     parser.add_argument("--device", default="cpu")
     args = parser.parse_args()
 
-    config = load_config(args.config)
+    config = load_config_for_checkpoint(args.config, args.checkpoint)
     device = torch.device(args.device)
     optical = build_optical_system(config).to(device)
     if args.checkpoint is not None:
@@ -56,13 +56,13 @@ def infer_run_id(checkpoint: Path | None) -> str:
 
 
 def load_optical_checkpoint(optical, checkpoint: Path, checkpoint_name: str, device: torch.device) -> None:
-    path = checkpoint / checkpoint_name if checkpoint.is_dir() else checkpoint
+    path = resolve_checkpoint_path(checkpoint, checkpoint_name)
     state = torch.load(path, map_location=device)
     if "optical_plate" in state:
         optical.optical_plate.load_state_dict(state["optical_plate"])
         return
 
-    state_dict = state.get("state_dict", state)
+    state_dict = state.get("model", state.get("state_dict", state))
     if any(key.startswith("optical.") for key in state_dict):
         optical_state = {
             key.removeprefix("optical."): value
