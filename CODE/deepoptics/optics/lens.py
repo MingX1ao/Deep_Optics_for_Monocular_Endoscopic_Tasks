@@ -1,4 +1,5 @@
 import torch
+import torch.nn as nn
 
 
 def circular_aperture_mask(
@@ -16,7 +17,7 @@ def circular_aperture_mask(
     return mask, r2
 
 
-class FixedLens:
+class FixedLens(nn.Module):
     def __init__(
         self,
         wave_resolution: tuple[int, int] | list[int],
@@ -24,15 +25,16 @@ class FixedLens:
         focal_length: float,
         pixel_size: float,
     ):
+        super().__init__()
         self.focal_length = focal_length
-        self.lens_mask, self.r2 = circular_aperture_mask(wave_resolution, aperture_size, pixel_size)
+        lens_mask, r2 = circular_aperture_mask(wave_resolution, aperture_size, pixel_size)
+        self.register_buffer("lens_mask", lens_mask, persistent=False)
+        self.register_buffer("r2", r2, persistent=False)
 
-    def __call__(self, input_field: torch.Tensor, wavelengths) -> torch.Tensor:
+    def forward(self, input_field: torch.Tensor, wavelengths) -> torch.Tensor:
         device = input_field.device
         wavelengths = torch.as_tensor(wavelengths, dtype=torch.float32, device=device)
         wave_numbers = (2.0 * torch.pi / wavelengths).view(1, -1, 1, 1)
-        r2 = self.r2.to(device)
-        mask = self.lens_mask.to(device)
-        phase = -wave_numbers * (torch.sqrt(self.focal_length**2 + r2) - self.focal_length)
-        transfer = torch.exp(1j * phase * mask)
-        return transfer * input_field * mask
+        phase = -wave_numbers * (torch.sqrt(self.focal_length**2 + self.r2) - self.focal_length)
+        transfer = torch.exp(1j * phase * self.lens_mask)
+        return transfer * input_field * self.lens_mask

@@ -80,14 +80,7 @@ Training uses `data.val_split` and `training.eval_interval` from the config to r
 
 Each run writes to `training.save_dir/<run_id>/` and saves `config.yaml`, `latest.pt`, `best.pt`, and `loss_curve.png`.
 
-`configs/end2end.yaml` currently uses the lens-free optical path:
-
-```yaml
-optics:
-  use_lens: false
-```
-
-In this mode, the optical path is incident wavefront -> aperture -> free-space propagation over `optics.distance_aperture_plate` -> phase plate -> CMOS propagation. Setting `use_lens: true` restores the fixed-lens path.
+The optical path is fixed to source wavefront -> phase plate -> free-space propagation over `optics.distance_phase_plate_lens` -> lens -> free-space propagation over `optics.distance_lens_cmos` -> CMOS.
 
 For pure network training, use:
 
@@ -105,7 +98,7 @@ PYTHONPATH=CODE python CODE/tools/data_prep/depth_statistics.py --input dataset/
 PYTHONPATH=CODE python CODE/tools/data_prep/make_blur_dataset.py --config CODE/configs/end2end.yaml --output outputs/cmos
 PYTHONPATH=CODE python CODE/scripts/compare_cmos_images.py --checkpoint outputs/phase_pretrain/<run_id> --output outputs/cmos_compare --num-samples 8 --device cuda
 PYTHONPATH=CODE python CODE/tools/optics/check_sampling.py --config CODE/configs/end2end.yaml
-PYTHONPATH=CODE python CODE/tools/optics/visualize_optics.py --config CODE/configs/end2end.yaml --output outputs/optics --run-id baseline --device cuda
+PYTHONPATH=CODE python CODE/tools/optics/visualize_optics.py --config CODE/configs/end2end.yaml --output outputs/optics --run-id <run_id> --device cuda
 PYTHONPATH=CODE python CODE/tools/optics/visualize_optics.py --checkpoint outputs/phase_pretrain/<run_id> --output outputs/optics --device cuda
 ```
 

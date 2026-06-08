@@ -16,14 +16,11 @@ def main() -> None:
     n = min(config["wave_resolution"])
     dx = float(config["optical_pixel_size"])
     min_depth = float(min(config["depth_bins_m"]))
-    sensor_distance = float(config["sensor_distance"])
     sensor_resolution = min(config["sensor_resolution"])
     sensor_pixel_size = float(config["sensor_pixel_size"])
-    use_lens = config.get("use_lens", True)
-    if use_lens:
-        max_distance = sensor_distance + float(config["distance_plate_lens"])
-    else:
-        max_distance = sensor_distance + float(config.get("distance_aperture_plate", 0.0))
+    distance_phase_plate_lens = float(config["distance_phase_plate_lens"])
+    distance_lens_cmos = float(config["distance_lens_cmos"])
+    max_distance = max(distance_phase_plate_lens, distance_lens_cmos)
 
     checks = {
         "angular_spectrum_distance": np.all(2 * n * dx**2 * np.sqrt(1 / wavelengths**2 - 1 / (4 * dx**2)) >= max_distance),
@@ -31,15 +28,13 @@ def main() -> None:
         "spherical_wavefront_sampling": np.all(2 * dx / wavelengths <= np.sqrt(1 + 4 * min_depth**2 / n**2 / dx**2)),
         "sensor_field_coverage": n * dx >= sensor_resolution * sensor_pixel_size,
     }
-    if use_lens:
-        focal = float(config["focal_length"])
-        aperture = float(config["aperture_size"])
-        checks.update(
-            {
-                "lens_phase_sampling": np.all(aperture * dx <= wavelengths * focal),
-                "lens_plus_wavefront_sampling": np.all(n * dx**2 <= wavelengths * focal * min_depth / (min_depth - focal)),
-            }
-        )
+    focal = float(config["focal_length"])
+    aperture = float(config["aperture_size"])
+    checks.update(
+        {
+            "lens_phase_sampling": np.all(aperture * dx <= wavelengths * focal),
+        }
+    )
 
     for name, passed in checks.items():
         print(f"{name}: {'PASS' if passed else 'FAIL'}")

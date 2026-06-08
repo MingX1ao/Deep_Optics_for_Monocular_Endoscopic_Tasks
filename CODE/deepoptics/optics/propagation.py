@@ -9,6 +9,9 @@ def propagate_exact(
     wavelengths,
     refractive_indices=None,
 ) -> torch.Tensor:
+    if distance == 0:
+        return input_field
+
     batch, channels, height_orig, width_orig = input_field.shape
     device = input_field.device
 

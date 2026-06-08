@@ -179,7 +179,6 @@ def build_optical_system(config: dict) -> OpticalSystem:
         plate_regularizer=optics_cfg.get("plate_regularizer"),
         wave_resolution=optics_cfg["wave_resolution"],
         wavelengths=optics_cfg["wavelengths"],
-        sensor_distance=optics_cfg["sensor_distance"],
         sensor_resolution=optics_cfg["sensor_resolution"],
         optical_pixel_size=optics_cfg["optical_pixel_size"],
         sensor_pixel_size=optics_cfg["sensor_pixel_size"],
@@ -188,12 +187,10 @@ def build_optical_system(config: dict) -> OpticalSystem:
         focal_length=optics_cfg["focal_length"],
         aperture_size=optics_cfg["aperture_size"],
         frequency_range=optics_cfg["frequency_range"],
-        use_planar_incidence=optics_cfg["use_planar_incidence"],
         depth_bins_m=optics_cfg["depth_bins_m"],
-        distance_plate_lens=optics_cfg["distance_plate_lens"],
-        distance_aperture_plate=optics_cfg.get("distance_aperture_plate", 0.0),
+        distance_phase_plate_lens=optics_cfg["distance_phase_plate_lens"],
+        distance_lens_cmos=optics_cfg["distance_lens_cmos"],
         noise_sigma=optics_cfg["noise_sigma"],
-        use_lens=optics_cfg.get("use_lens", True),
     )
 
 
