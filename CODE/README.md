@@ -66,6 +66,8 @@ PYTHONPATH=CODE python CODE/scripts/pretrain_phase_plate.py --config CODE/config
 
 The pretraining loss is image reconstruction plus optional phase regularization from the optical config. It does not use an explicit Fresnel-lens reference target. Pretraining also uses `data.val_split`; when validation samples exist, `best.pt` is selected by validation loss.
 
+Supported phase-plate regularizers are `laplace_l1` and `tgv_l1`. `tgv_l1` is intended for Fresnel-like height maps with smooth regions separated by phase-wrap transitions.
+
 Each run writes to `pretraining.save_dir/<run_id>/` and saves `config.yaml`, `latest.pt`, `best.pt`, and `loss_curve.png`.
 
 ## Training
@@ -73,10 +75,18 @@ Each run writes to `pretraining.save_dir/<run_id>/` and saves `config.yaml`, `la
 Run the unified training entry point:
 
 ```bash
-PYTHONPATH=CODE python CODE/scripts/train.py --config CODE/configs/end2end.yaml
+PYTHONPATH=CODE python CODE/scripts/train.py --config CODE/configs/end2end.yaml  --phase-plate-checkpoint outputs/phase_pretrain/<run_id>
 ```
 
 Training uses `data.val_split` and `training.eval_interval` from the config to run validation.
+
+To initialize the end-to-end optical phase plate from a pretraining run:
+
+```bash
+PYTHONPATH=CODE python CODE/scripts/train.py --config CODE/configs/end2end.yaml --phase-plate-checkpoint outputs/phase_pretrain/<run_id>
+```
+
+The end-to-end config must use the same `optics` block as the pretraining run's saved `config.yaml`; training fails before loading weights if any optical parameter differs.
 
 Each run writes to `training.save_dir/<run_id>/` and saves `config.yaml`, `latest.pt`, `best.pt`, and `loss_curve.png`.
 
@@ -96,7 +106,7 @@ Current data and optics helpers:
 PYTHONPATH=CODE python CODE/tools/data_prep/check_nan_inf.py --input /path/to/npy
 PYTHONPATH=CODE python CODE/tools/data_prep/depth_statistics.py --input dataset/DeletedModel/test/depths --scale 1.0e-3 --range-max 0.2 --plot depth_hist.png
 PYTHONPATH=CODE python CODE/tools/data_prep/make_blur_dataset.py --config CODE/configs/end2end.yaml --output outputs/cmos
-PYTHONPATH=CODE python CODE/scripts/compare_cmos_images.py --checkpoint outputs/phase_pretrain/<run_id> --output outputs/cmos_compare --num-samples 8 --device cuda
+PYTHONPATH=CODE python CODE/scripts/compare_cmos_images.py --checkpoint outputs/phase_pretrain/<run_id> --output outputs/cmos_compare --num-samples 5 --device cuda
 PYTHONPATH=CODE python CODE/tools/optics/check_sampling.py --config CODE/configs/end2end.yaml
 PYTHONPATH=CODE python CODE/tools/optics/visualize_optics.py --config CODE/configs/end2end.yaml --output outputs/optics --run-id <run_id> --device cuda
 PYTHONPATH=CODE python CODE/tools/optics/visualize_optics.py --checkpoint outputs/phase_pretrain/<run_id> --output outputs/optics --device cuda

@@ -142,6 +142,103 @@ def load_model_checkpoint_state(checkpoint_path: str | Path, device: torch.devic
     return state.get("model", state.get("state_dict", state))
 
 
+def validate_phase_plate_optics_config(current_config: dict, checkpoint_path: str | Path) -> Path:
+    run_dir = checkpoint_run_dir(checkpoint_path)
+    if run_dir is None:
+        raise ValueError("Phase plate checkpoint path is required")
+
+    pretrain_config_path = run_dir / "config.yaml"
+    if not pretrain_config_path.is_file():
+        raise FileNotFoundError(f"Missing pretraining config for phase plate checkpoint: {pretrain_config_path}")
+
+    pretrain_config = load_config(pretrain_config_path)
+    mismatches = compare_values(current_config["optics"], pretrain_config["optics"], "optics")
+    if mismatches:
+        details = "\n".join(f"- {message}" for message in mismatches[:20])
+        overflow = "" if len(mismatches) <= 20 else f"\n- ... {len(mismatches) - 20} more mismatch(es)"
+        raise ValueError(
+            "Current training optics config does not match the pretraining optics config:\n"
+            f"{details}{overflow}"
+        )
+
+    return pretrain_config_path
+
+
+def compare_values(current, reference, path: str) -> list[str]:
+    if isinstance(current, dict) and isinstance(reference, dict):
+        messages = []
+        current_keys = set(current)
+        reference_keys = set(reference)
+        for key in sorted(current_keys - reference_keys):
+            messages.append(f"{path}.{key}: present in current config, missing in pretraining config")
+        for key in sorted(reference_keys - current_keys):
+            messages.append(f"{path}.{key}: missing in current config, present in pretraining config")
+        for key in sorted(current_keys & reference_keys):
+            messages.extend(compare_values(current[key], reference[key], f"{path}.{key}"))
+        return messages
+
+    if isinstance(current, list) and isinstance(reference, list):
+        if len(current) != len(reference):
+            return [f"{path}: length differs, current={len(current)}, pretraining={len(reference)}"]
+        messages = []
+        for index, (current_value, reference_value) in enumerate(zip(current, reference)):
+            messages.extend(compare_values(current_value, reference_value, f"{path}[{index}]"))
+        return messages
+
+    if isinstance(current, (int, float)) and isinstance(reference, (int, float)):
+        if float(current) != float(reference):
+            return [f"{path}: current={current}, pretraining={reference}"]
+        return []
+
+    if current != reference:
+        return [f"{path}: current={current}, pretraining={reference}"]
+    return []
+
+
+def load_phase_plate_checkpoint(
+    phase_plate: torch.nn.Module,
+    checkpoint_path: str | Path,
+    device: torch.device,
+    checkpoint_name: str = "best.pt",
+) -> Path:
+    path = resolve_checkpoint_path(checkpoint_path, checkpoint_name)
+    state = torch.load(path, map_location=device)
+    phase_plate_state = extract_phase_plate_state(state)
+
+    current_state = phase_plate.state_dict()
+    trainable_state = {}
+    for key in ("params_real", "params_imag"):
+        if key not in phase_plate_state:
+            raise ValueError(f"Phase plate checkpoint is missing {key}: {path}")
+        if phase_plate_state[key].shape != current_state[key].shape:
+            raise ValueError(
+                f"Phase plate checkpoint shape mismatch for {key}: "
+                f"checkpoint {tuple(phase_plate_state[key].shape)} vs current {tuple(current_state[key].shape)}"
+            )
+        trainable_state[key] = phase_plate_state[key]
+
+    phase_plate.load_state_dict(trainable_state, strict=False)
+    return path
+
+
+def extract_phase_plate_state(state: dict) -> dict:
+    if "optical_plate" in state:
+        return state["optical_plate"]
+
+    state_dict = state.get("model", state.get("state_dict", state))
+    prefixes = ("optical.optical_plate.", "optical_plate.")
+    for prefix in prefixes:
+        phase_plate_state = {
+            key.removeprefix(prefix): value
+            for key, value in state_dict.items()
+            if key.startswith(prefix)
+        }
+        if phase_plate_state:
+            return phase_plate_state
+
+    return state_dict
+
+
 def checkpoint_run_dir(checkpoint_path: str | Path | None) -> Path | None:
     if checkpoint_path is None:
         return None

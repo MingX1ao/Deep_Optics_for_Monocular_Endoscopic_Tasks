@@ -7,10 +7,23 @@ from torch.utils.data import DataLoader, random_split
 from tqdm import tqdm
 import yaml
 
-from .runtime import build_dataset, build_model, evaluate_model, sanitize_gradients, set_seed
+from .runtime import (
+    build_dataset,
+    build_model,
+    evaluate_model,
+    load_phase_plate_checkpoint,
+    sanitize_gradients,
+    set_seed,
+    validate_phase_plate_optics_config,
+)
 
 
-def train(config: dict, run_id: str | None = None) -> None:
+def train(
+    config: dict,
+    run_id: str | None = None,
+    phase_plate_checkpoint: str | Path | None = None,
+    phase_plate_checkpoint_name: str = "best.pt",
+) -> None:
     set_seed(config["seed"])
     device = torch.device(config["device"])
 
@@ -44,6 +57,22 @@ def train(config: dict, run_id: str | None = None) -> None:
     )
 
     model = build_model(config).to(device)
+    loaded_phase_plate_path = None
+    if phase_plate_checkpoint is not None:
+        if config["mode"] != "end2end":
+            raise ValueError("--phase-plate-checkpoint is only valid when config.mode is end2end")
+        pretrain_config_path = validate_phase_plate_optics_config(config, phase_plate_checkpoint)
+        loaded_phase_plate_path = load_phase_plate_checkpoint(
+            model.optical.optical_plate,
+            phase_plate_checkpoint,
+            device,
+            phase_plate_checkpoint_name,
+        )
+        config["phase_plate_init"] = {
+            "checkpoint": str(loaded_phase_plate_path),
+            "checkpoint_name": phase_plate_checkpoint_name,
+            "config": str(pretrain_config_path),
+        }
     training_cfg = config["training"]
     criterion = torch.nn.SmoothL1Loss(reduction="mean")
     optimizer = _make_optimizer(config, model)

@@ -57,7 +57,7 @@ class OpticalSystem(nn.Module):
             wavelengths=wavelengths,
             refractive_indices=phase_plate_refractive_indices,
             height_tolerance=plate_tolerance,
-            height_regularizer=make_regularizer(plate_regularizer),
+            height_regularizer=make_regularizer(plate_regularizer, wave_resolution),
             frequency_range=frequency_range,
         )
         self.lens = FixedLens(wave_resolution, aperture_size, focal_length, optical_pixel_size)

@@ -21,21 +21,21 @@ model:
 
 optics:
   plate_tolerance: null
-  plate_regularizer: laplace_l1
+  plate_regularizer: tgv_l1
   wave_resolution: [1024, 1024]
   wavelengths: [6.35e-7, 5.50e-7, 4.50e-7]
   sensor_resolution: [400, 400]
-  optical_pixel_size: 5.0e-7
-  sensor_pixel_size: 1.e-6
+  optical_pixel_size: 7.5e-7
+  sensor_pixel_size: 1.75e-6
   refractive_indices: [1.4568, 1.4599, 1.4648]
   phase_plate_refractive_indices: [1.4568, 1.4599, 1.4648]
-  focal_length: 0.175e-3
-  aperture_size: 62.5e-6
-  frequency_range: 0.8
-  depth_bins_m: [0.001, 0.0023299861, 0.0054288352, 0.0126491106, 0.0294722520, 0.0686699375, 0.16]
-  distance_phase_plate_lens: 2.0e-3
+  focal_length: 0.418e-3
+  aperture_size: 83.6e-6
+  frequency_range: 1
+  depth_bins_m: [0.0015, 0.0023299861, 0.0054288352, 0.0126491106, 0.0294722520, 0.0686699375, 0.16]
+  distance_phase_plate_lens: 5.0e-4
   distance_lens_cmos: 5.0e-4
-  noise_sigma: 0.05
+  noise_sigma: 0.0
 
 training:
   epochs: 30
