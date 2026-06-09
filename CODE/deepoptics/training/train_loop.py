@@ -96,12 +96,8 @@ def train(
             depth_log = batch["depth_log"].to(device, non_blocking=True)
 
             with torch.autocast(device.type, enabled=training_cfg["amp"]):
-                if config["mode"] == "end2end":
-                    pred_depth_log, _, phase_reg = model(image, depth_log)
-                    loss = criterion(pred_depth_log, depth_log) + phase_reg
-                else:
-                    pred_depth_log = model(image)
-                    loss = criterion(pred_depth_log, depth_log)
+                pred_depth_log, _, phase_reg = model(image, depth_log)
+                loss = criterion(pred_depth_log, depth_log) + phase_reg * training_cfg.get("phase_regularization_weight", 1.0)
 
             scaler.scale(loss).backward()
             scaler.unscale_(optimizer)
