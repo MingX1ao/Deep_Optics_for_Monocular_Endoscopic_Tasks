@@ -23,6 +23,7 @@ def main() -> None:
     parser.add_argument("--output", type=Path, default=Path("outputs/stl"), help="Output root directory.")
     parser.add_argument("--base-thickness-um", type=float, default=0.6, help="Solid base thickness below the phase relief.")
     parser.add_argument("--stl-unit", choices=sorted(UNIT_FACTORS), default="um", help="Coordinate unit written into the unitless STL.")
+    parser.add_argument("--crop-size", type=int, help="Optional centered square crop size in height-map pixels.")
     parser.add_argument("--device", default="cpu")
     args = parser.parse_args()
 
@@ -35,6 +36,8 @@ def main() -> None:
 
     with torch.no_grad():
         height_map_m = optical.optical_plate.height_map().detach().cpu().numpy().astype(np.float32)
+    original_shape = tuple(height_map_m.shape)
+    height_map_m = center_crop(height_map_m, args.crop_size) if args.crop_size is not None else height_map_m
 
     output_dir = args.output / run_id
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -46,15 +49,19 @@ def main() -> None:
         pixel_size_m=float(config["optics"]["optical_pixel_size"]),
         base_thickness_m=args.base_thickness_um * 1.0e-6,
         stl_unit=args.stl_unit,
+        original_shape=original_shape,
+        crop_size=args.crop_size,
     )
-    save_params(params_path, config, run_id, run_dir, checkpoint_path, args.base_thickness_um, args.stl_unit, stats)
+    save_params(params_path, config, run_id, run_dir, checkpoint_path, args.base_thickness_um, args.stl_unit, args.crop_size, stats)
 
     print(f"run_id: {run_id}")
     print(f"run_dir: {run_dir}")
     print(f"checkpoint: {checkpoint_path}")
     print(f"stl: {stl_path}")
     print(f"params: {params_path}")
+    print(f"original_shape: {stats['original_shape']}")
     print(f"height_shape: {stats['height_shape']}")
+    print(f"crop_size: {args.crop_size}")
     print(f"triangle_count: {stats['triangle_count']}")
     print(f"stl_unit: {args.stl_unit}")
     print(f"mesh_extent_{args.stl_unit}: {stats['mesh_extent_unit']}")
@@ -93,6 +100,8 @@ def export_height_map_stl(
     pixel_size_m: float,
     base_thickness_m: float,
     stl_unit: str,
+    original_shape: tuple[int, int] | None = None,
+    crop_size: int | None = None,
 ) -> dict:
     validate_height_map(height_map_m)
     if pixel_size_m <= 0:
@@ -116,7 +125,9 @@ def export_height_map_stl(
         write_side_surfaces(handle, x, y, z_top)
 
     return {
+        "original_shape": original_shape or (height, width),
         "height_shape": (height, width),
+        "crop_size": crop_size,
         "triangle_count": triangle_count,
         "pixel_size_m": pixel_size_m,
         "base_thickness_m": base_thickness_m,
@@ -132,6 +143,21 @@ def export_height_map_stl(
             (base_thickness_m + z_max - z_min) * unit_factor,
         ),
     }
+
+
+def center_crop(array: np.ndarray, size: int) -> np.ndarray:
+    if size <= 0:
+        raise ValueError(f"--crop-size must be positive, got {size}")
+    if size < 2:
+        raise ValueError(f"--crop-size must be at least 2 for STL export, got {size}")
+
+    height, width = array.shape
+    if size > height or size > width:
+        raise ValueError(f"--crop-size {size} is larger than height map shape {array.shape}")
+
+    top = (height - size) // 2
+    left = (width - size) // 2
+    return array[top : top + size, left : left + size]
 
 
 def validate_height_map(height_map_m: np.ndarray) -> None:
@@ -281,6 +307,7 @@ def save_params(
     checkpoint_path: Path,
     base_thickness_um: float,
     stl_unit: str,
+    crop_size: int | None,
     stats: dict,
 ) -> None:
     optics_cfg = config["optics"]
@@ -293,6 +320,8 @@ def save_params(
         handle.write("output_stl: phase_plate.stl\n")
         handle.write(f"stl_format: binary\n")
         handle.write(f"stl_unit: {stl_unit}\n")
+        handle.write(f"original_shape: {stats['original_shape']}\n")
+        handle.write(f"crop_size: {crop_size}\n")
         handle.write(f"height_shape: {stats['height_shape']}\n")
         handle.write(f"triangle_count: {stats['triangle_count']}\n\n")
 
