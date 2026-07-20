@@ -36,6 +36,18 @@ data:
   depth_unit_scale: 1.0e-3
 ```
 
+When validation data is stored in a separate split, set `validation_split`
+instead of relying on the random fractional split:
+
+```yaml
+data:
+  dataset_root: dataset/0719_registered
+  split: train
+  validation_split: val
+  cases: [group_0000_0001_0007, group_0003_0004_0005]
+  val_split: 0
+```
+
 RGB images are loaded as `float32` in `[0, 1]`. Depth `.npy` files are stored in millimeters and converted to meters at load time through `depth_unit_scale`. The rest of the training and optics code uses `depth_m`, `depth_log`, and `depth_bins_m`.
 
 The reconstruction networks no longer apply per-channel mean/std normalization. This avoids coupling training to dataset-specific color statistics and preserves cross-channel intensity ratios used by the optical simulation.

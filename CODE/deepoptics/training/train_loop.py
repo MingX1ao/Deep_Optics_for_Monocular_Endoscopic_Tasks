@@ -29,13 +29,20 @@ def train(
 
     data_cfg = config["data"]
     dataset = build_dataset(data_cfg, require_depth=True)
-    val_count = int(len(dataset) * data_cfg["val_split"])
-    train_count = len(dataset) - val_count
-    train_set, val_set = random_split(
-        dataset,
-        [train_count, val_count],
-        generator=torch.Generator().manual_seed(config["seed"]),
-    )
+    validation_split = data_cfg.get("validation_split")
+    if validation_split:
+        validation_cfg = {**data_cfg, "split": validation_split}
+        train_set = dataset
+        val_set = build_dataset(validation_cfg, require_depth=True)
+        val_count = len(val_set)
+    else:
+        val_count = int(len(dataset) * data_cfg["val_split"])
+        train_count = len(dataset) - val_count
+        train_set, val_set = random_split(
+            dataset,
+            [train_count, val_count],
+            generator=torch.Generator().manual_seed(config["seed"]),
+        )
 
     train_loader = DataLoader(
         train_set,

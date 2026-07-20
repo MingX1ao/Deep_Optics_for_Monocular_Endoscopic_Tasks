@@ -63,6 +63,25 @@ python -m registration.fine_registration --local-files-only
 python -m registration.visualize_registration
 ```
 
+After all six episode registrations are complete, collect paired undistorted RGB
+images and rendered metric depth maps:
+
+```powershell
+# Validate registrations and show the planned split sizes first.
+python -m registration.collect_dataset --dry-run
+
+# Write dataset/0719_registered.
+python -m registration.collect_dataset
+```
+
+The collector creates two cases. Episodes 0 and 1 form the training split and
+episode 7 forms validation for `group_0000_0001_0007`; episodes 3 and 4 form
+training and episode 5 forms validation for `group_0003_0004_0005`. Every split
+contains paired `images/frame_XXXXXX.png` and `depths/frame_XXXXXX.npy` files,
+plus `config.yml` and traceable `metadata.json`. Depth arrays are float32
+millimeters with zero denoting an invalid pixel. Both registration and dataset
+collection use only the truncated episodes in `0719_test_initial_segments`.
+
 To continue manual adjustment from the last saved manual result instead of the
 original coarse matrix, run:
 

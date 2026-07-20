@@ -83,6 +83,19 @@ class RegistrationContractTests(unittest.TestCase):
             },
         )
 
+    def test_collection_uses_truncated_episodes_and_fixed_splits(self) -> None:
+        collection = self.config["collection"]
+        self.assertEqual(
+            collection["cases"],
+            {
+                "group_0000_0001_0007": {"train": [0, 1], "val": [7]},
+                "group_0003_0004_0005": {"train": [3, 4], "val": [5]},
+            },
+        )
+        self.assertEqual(
+            collection["source_dataset_dir"].name, "0719_test_initial_segments"
+        )
+
     def test_initial_segment_manifest_matches_selected_endpoints(self) -> None:
         path = self.config["dataset_dir"] / "selection_manifest.json"
         with path.open("r", encoding="utf-8") as handle:

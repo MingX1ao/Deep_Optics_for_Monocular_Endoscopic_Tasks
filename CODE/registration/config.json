@@ -62,6 +62,20 @@
     "near_mm": 0.1,
     "far_mm": 1000.0
   },
+  "collection": {
+    "source_dataset_dir": "dataset/0719_test_initial_segments",
+    "output_dir": "dataset/0719_registered",
+    "cases": {
+      "group_0000_0001_0007": {
+        "train": [0, 1],
+        "val": [7]
+      },
+      "group_0003_0004_0005": {
+        "train": [3, 4],
+        "val": [5]
+      }
+    }
+  },
   "visualization": {
     "fps": 15.0,
     "frame_step": 1,

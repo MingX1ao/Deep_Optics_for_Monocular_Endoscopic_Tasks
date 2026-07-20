@@ -32,6 +32,16 @@ def load_config(path: str | Path = DEFAULT_CONFIG_PATH) -> dict[str, Any]:
             cache_dir if cache_dir.is_absolute() else PROJECT_ROOT / cache_dir
         )
 
+    collection = config.get("collection")
+    if collection:
+        for key in ("source_dataset_dir", "output_dir"):
+            collection_path = Path(collection[key])
+            collection[key] = (
+                collection_path
+                if collection_path.is_absolute()
+                else PROJECT_ROOT / collection_path
+            )
+
     config["config_path"] = config_path
     _validate_config(config)
     return config
@@ -70,6 +80,44 @@ def _validate_config(config: dict[str, Any]) -> None:
         episode_dir = config["dataset_dir"] / f"episode_{int(episode):04d}"
         if not episode_dir.is_dir():
             raise FileNotFoundError(f"Configured episode does not exist: {episode_dir}")
+
+    collection = config.get("collection")
+    if collection:
+        if not collection["source_dataset_dir"].is_dir():
+            raise FileNotFoundError(
+                "Collection source dataset does not exist: "
+                f"{collection['source_dataset_dir']}"
+            )
+        collected_episodes: list[int] = []
+        for case_name, splits in collection.get("cases", {}).items():
+            if set(splits) != {"train", "val"}:
+                raise ValueError(
+                    f"Collection case {case_name!r} must define exactly train and val"
+                )
+            for split_name, episodes in splits.items():
+                if not episodes:
+                    raise ValueError(
+                        f"Collection case {case_name!r} has an empty {split_name} split"
+                    )
+                for episode in episodes:
+                    episode_index = int(episode)
+                    episode_dir = (
+                        collection["source_dataset_dir"]
+                        / f"episode_{episode_index:04d}"
+                    )
+                    if not episode_dir.is_dir():
+                        raise FileNotFoundError(
+                            f"Collection episode does not exist: {episode_dir}"
+                        )
+                    collected_episodes.append(episode_index)
+        if not collection.get("cases"):
+            raise ValueError("collection.cases must not be empty")
+        if len(collected_episodes) != len(set(collected_episodes)):
+            raise ValueError("An episode may occur only once in collection.cases")
+        if set(collected_episodes) != set(int(value) for value in episode_ids):
+            raise ValueError(
+                "collection.cases must cover exactly the configured registration episodes"
+            )
 
 
 def ensure_output_dir(config: dict[str, Any]) -> Path:
