@@ -51,3 +51,6 @@ wandb/
 
 # dataset
 dataset/
+
+#tmp files
+tmp/

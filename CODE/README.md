@@ -122,4 +122,12 @@ PYTHONPATH=CODE python CODE/tools/visualization/save_depth_preview.py --input de
 PYTHONPATH=CODE python CODE/tools/visualization/compare_depth_prediction.py --gt gt_depth.npy --pred pred.npy --rgb rgb.npy --output compare.png
 ```
 
+## Real-Experiment Registration
+
+The independent NDI-to-model workflow lives in `registration/`. It applies the
+saved initial rigid transform, supports a shared manual correction, and then
+optimizes separate fine transforms for the two configured episode groups. See
+`registration/README.md` for its matrix, 200x200 center-crop, camera-calibration,
+and command contracts.
+
 Older conversion, reflection-mask, inpainting, and renaming scripts were removed from `CODE/tools` because the current dataset contract reads PNG images and `.npy` depth files directly. Historical versions are available under `CODE/others/` if needed for reference.

@@ -1,0 +1,70 @@
+{
+  "dataset_dir": "dataset/0719_test_initial_segments",
+  "mesh_path": "dataset/model/DeletedModel.obj",
+  "camera_params_path": "dataset/camera_params_scipy.mat",
+  "initial_registration_path": "dataset/0719_test/calibration/model_from_ndi.json",
+  "manual_registration_seed_path": "outputs/registration/0719_test/registration_manual.json",
+  "output_dir": "outputs/registration/0719_test_initial_segments",
+  "coordinate_system": {
+    "tool_is_camera": true,
+    "handedness_reflection_axis": "x",
+    "translation_conversion": "unchanged",
+    "orientation_source": "handedness_corrected_ndi",
+    "position_offset_validation": {
+      "dataset": "dataset/guang_xin/episode_0002",
+      "correction_applied": false,
+      "positive_roll_circle_radius_mm": 1.1840422776754904,
+      "negative_roll_circle_radius_mm": 0.9970122421647325,
+      "reason": "new fixed-center experiment does not reproduce the previous 13 mm estimate"
+    }
+  },
+  "groups": {
+    "episode_0000": [0],
+    "episode_0001": [1],
+    "episode_0003": [3],
+    "episode_0004": [4],
+    "episode_0005": [5],
+    "episode_0007": [7]
+  },
+  "image": {
+    "source_width": 400,
+    "source_height": 400,
+    "crop_size": 200
+  },
+  "keyframes": {
+    "per_episode": 20,
+    "max_abs_sync_ms": 30.0,
+    "min_mean_intensity": 8.0,
+    "max_mean_intensity": 247.0
+  },
+  "manual": {
+    "translation_step_mm": 1.0,
+    "rotation_step_deg": 0.5,
+    "frame_sample_count": 40
+  },
+  "fine": {
+    "model_id": "depth-anything/Depth-Anything-V2-Small-hf",
+    "huggingface_cache_dir": null,
+    "translation_scale_mm": 2.0,
+    "rotation_scale_deg": 0.5,
+    "translation_bound_mm": 15.0,
+    "rotation_bound_deg": 5.0,
+    "sigma0": 1.0,
+    "population_size": 16,
+    "max_iterations": 30,
+    "seed": 19,
+    "dark_threshold": 10,
+    "specular_threshold": 245,
+    "minimum_rendered_pixels": 500,
+    "near_collision_mm": 1.0
+  },
+  "render": {
+    "near_mm": 0.1,
+    "far_mm": 1000.0
+  },
+  "visualization": {
+    "fps": 15.0,
+    "frame_step": 1,
+    "codec": "mp4v"
+  }
+}
