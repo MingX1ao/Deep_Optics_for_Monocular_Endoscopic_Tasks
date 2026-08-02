@@ -19,8 +19,8 @@ class MeshDepthRenderer:
         near_mm: float,
         far_mm: float,
     ) -> None:
-        self.width, self.height = calibration.crop_size
-        self.intrinsic_matrix = calibration.intrinsic_crop
+        self.width, self.height = calibration.image_size
+        self.intrinsic_matrix = calibration.intrinsic
         self.near_mm = float(near_mm)
         self.far_mm = float(far_mm)
 
@@ -86,4 +86,3 @@ class MeshDepthRenderer:
 
     def __exit__(self, _exc_type, _exc_value, _traceback) -> None:
         self.close()
-

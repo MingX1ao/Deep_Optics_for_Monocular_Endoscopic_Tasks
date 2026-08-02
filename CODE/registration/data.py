@@ -15,10 +15,8 @@ from .geometry import convert_ndi_pose_handedness, validate_rigid_transform
 @dataclass(frozen=True)
 class CameraCalibration:
     source_size: tuple[int, int]
-    crop_size: tuple[int, int]
-    crop_origin: tuple[int, int]
-    intrinsic_source: np.ndarray
-    intrinsic_crop: np.ndarray
+    image_size: tuple[int, int]
+    intrinsic: np.ndarray
     distortion: np.ndarray
 
 
@@ -54,13 +52,6 @@ def load_camera_calibration(
             f"Calibration image_size {mat_size} does not match configured size {configured_size}"
         )
 
-    crop = int(image_config["crop_size"])
-    origin_x = (configured_size[0] - crop) // 2
-    origin_y = (configured_size[1] - crop) // 2
-    intrinsic_crop = intrinsic.copy()
-    intrinsic_crop[0, 2] -= origin_x
-    intrinsic_crop[1, 2] -= origin_y
-
     radial = np.ravel(values["radial"]).astype(np.float64)
     tangential = np.ravel(values["tangential"]).astype(np.float64)
     if radial.shape != (3,) or tangential.shape != (2,):
@@ -71,37 +62,26 @@ def load_camera_calibration(
     )
     return CameraCalibration(
         source_size=configured_size,
-        crop_size=(crop, crop),
-        crop_origin=(origin_x, origin_y),
-        intrinsic_source=intrinsic,
-        intrinsic_crop=intrinsic_crop,
+        image_size=configured_size,
+        intrinsic=intrinsic,
         distortion=distortion,
     )
 
 
-def center_crop(image: np.ndarray, calibration: CameraCalibration) -> np.ndarray:
+def undistort_image(image: np.ndarray, calibration: CameraCalibration) -> np.ndarray:
     if image is None:
-        raise ValueError("Cannot crop an empty image")
+        raise ValueError("Cannot undistort an empty image")
     expected_width, expected_height = calibration.source_size
     if image.shape[:2] != (expected_height, expected_width):
         raise ValueError(
             f"Expected source image {(expected_height, expected_width)}, got {image.shape[:2]}"
         )
-    x, y = calibration.crop_origin
-    width, height = calibration.crop_size
-    return image[y : y + height, x : x + width].copy()
-
-
-def crop_then_undistort(
-    image: np.ndarray, calibration: CameraCalibration
-) -> np.ndarray:
-    cropped = center_crop(image, calibration)
     return cv2.undistort(
-        cropped,
-        calibration.intrinsic_crop,
+        image,
+        calibration.intrinsic,
         calibration.distortion,
         None,
-        calibration.intrinsic_crop,
+        calibration.intrinsic,
     )
 
 
@@ -139,7 +119,7 @@ def read_episode_frames(dataset_dir: Path, episode_index: int) -> list[FrameReco
     return records
 
 
-def read_group_frames(
+def read_episode_set(
     dataset_dir: Path, episode_indices: Iterable[int]
 ) -> dict[int, list[FrameRecord]]:
     return {
@@ -152,12 +132,19 @@ def camera_pose_lookup(
     records_by_episode: dict[int, list[FrameRecord]],
     reflection_axis: str,
     orientation_source: str,
+    tool_from_camera_opencv_mm: np.ndarray,
 ) -> dict[tuple[int, int], np.ndarray]:
-    if orientation_source != "handedness_corrected_ndi":
+    if orientation_source != "handedness_corrected_ndi_with_tool_from_camera":
         raise ValueError(f"Unsupported orientation_source: {orientation_source!r}")
+    tool_from_camera = validate_rigid_transform(
+        np.asarray(tool_from_camera_opencv_mm, dtype=np.float64),
+        "T_tool_from_camera_opencv_mm",
+    )
     return {
-        (episode, record.frame_index): convert_ndi_pose_handedness(
-            record.ndi_from_tool, reflection_axis
+        (episode, record.frame_index): validate_rigid_transform(
+            convert_ndi_pose_handedness(record.ndi_from_tool, reflection_axis)
+            @ tool_from_camera,
+            "T_ndi_from_camera_opencv_mm",
         )
         for episode, records in records_by_episode.items()
         for record in records

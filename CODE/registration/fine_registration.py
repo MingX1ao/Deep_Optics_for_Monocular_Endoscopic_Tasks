@@ -12,10 +12,10 @@ from .config import DEFAULT_CONFIG_PATH, ensure_output_dir, load_config
 from .data import (
     CameraCalibration,
     FrameRecord,
-    crop_then_undistort,
+    undistort_image,
     camera_pose_lookup,
     load_camera_calibration,
-    read_group_frames,
+    read_episode_set,
 )
 from .depth_estimation import RelativeDepthEstimator, robust_normalize
 from .geometry import (
@@ -73,7 +73,7 @@ def select_keyframes(
                 source = cv2.imread(str(record.image_path), cv2.IMREAD_COLOR)
                 if source is None:
                     continue
-                processed = crop_then_undistort(source, calibration)
+                processed = undistort_image(source, calibration)
                 mean_intensity = float(cv2.cvtColor(processed, cv2.COLOR_BGR2GRAY).mean())
                 if min_mean <= mean_intensity <= max_mean:
                     choice = (index, record, processed)
@@ -137,7 +137,7 @@ def prepare_observations(
     return observations
 
 
-class GroupObjective:
+class RegistrationObjective:
     def __init__(
         self,
         observations: list[KeyframeObservation],
@@ -258,8 +258,7 @@ def _gradient_similarity(
     return float(np.clip(np.mean(cosine[strong]), -1.0, 1.0))
 
 
-def run_group(
-    group_name: str,
+def run_registration(
     episode_indices: list[int],
     config: dict[str, Any],
     calibration: CameraCalibration,
@@ -269,19 +268,21 @@ def run_group(
     import cma
 
     output_dir = ensure_output_dir(config)
-    records = read_group_frames(config["dataset_dir"], episode_indices)
+    records = read_episode_set(config["dataset_dir"], episode_indices)
     coordinates = config["coordinate_system"]
     camera_poses = camera_pose_lookup(
         records,
         coordinates["handedness_reflection_axis"],
         coordinates["orientation_source"],
+        coordinates["T_tool_from_camera_opencv_mm"],
     )
     selected = select_keyframes(records, calibration, config["keyframes"])
+    width, height = calibration.image_size
     observations = prepare_observations(
         selected,
         camera_poses,
         estimator,
-        output_dir / "relative_depth_cache",
+        output_dir / f"relative_depth_cache_{width}x{height}",
         config["fine"],
     )
     manual = load_matrix(manual_payload, "T_model_from_ndi_after_manual_mm")
@@ -294,7 +295,7 @@ def run_group(
         render_settings["near_mm"],
         render_settings["far_mm"],
     ) as renderer:
-        objective = GroupObjective(
+        objective = RegistrationObjective(
             observations,
             renderer,
             manual,
@@ -327,9 +328,8 @@ def run_group(
             optimizer.tell(candidates, losses)
             optimizer.disp()
             generation += 1
-            _write_group_result(
-                output_dir / f"registration_fine_{group_name}.progress.json",
-                group_name,
+            _write_registration_result(
+                output_dir / "registration_fine.progress.json",
                 episode_indices,
                 config,
                 calibration,
@@ -344,10 +344,9 @@ def run_group(
 
         best = np.asarray(optimizer.result.xbest)
         best_loss = float(optimizer.result.fbest)
-        final_path = output_dir / f"registration_fine_{group_name}.json"
-        _write_group_result(
+        final_path = output_dir / "registration_fine.json"
+        _write_registration_result(
             final_path,
-            group_name,
             episode_indices,
             config,
             calibration,
@@ -361,7 +360,7 @@ def run_group(
         )
         _, _, final_matrix = objective.matrix_for(best)
         _save_diagnostics(
-            output_dir / f"diagnostics_{group_name}",
+            output_dir / "diagnostics",
             observations,
             renderer,
             manual,
@@ -370,14 +369,13 @@ def run_group(
     return final_path
 
 
-def _write_group_result(
+def _write_registration_result(
     path: Path,
-    group_name: str,
     episode_indices: list[int],
     config: dict[str, Any],
     calibration: CameraCalibration,
     manual: np.ndarray,
-    objective: GroupObjective,
+    objective: RegistrationObjective,
     normalized: np.ndarray,
     loss: float,
     generation: int,
@@ -386,42 +384,38 @@ def _write_group_result(
 ) -> None:
     physical, correction, final = objective.matrix_for(normalized)
     payload = {
-        "format": "deepoptics-fine-registration-v4-initial-segments",
+        "format": "deepoptics-fine-registration-v1",
         "status": "complete" if complete else "in_progress",
         "updated_at_utc": timestamp_utc(),
         "config_path": str(config["config_path"]),
-        "group_name": group_name,
         "episode_indices": episode_indices,
         "matrix_convention": MATRIX_CONVENTION,
         "translation_unit": "millimeter",
         "scale_optimized": False,
         "coordinate_system": {
-            "tool_is_camera": config["coordinate_system"]["tool_is_camera"],
             "handedness_reflection_axis": config["coordinate_system"][
                 "handedness_reflection_axis"
             ],
             "rotation_conversion": "R_corrected = S_axis @ R_ndi @ S_axis",
             "translation_conversion": "unchanged",
             "orientation_source": config["coordinate_system"]["orientation_source"],
-            "position_offset_validation": config["coordinate_system"].get(
-                "position_offset_validation"
-            ),
-            "motor_rotation_used": False,
+            "T_tool_from_camera_opencv_mm": config["coordinate_system"][
+                "T_tool_from_camera_opencv_mm"
+            ],
         },
-        "trajectory_selection": {
+        "dataset": {
             "dataset_dir": str(config["dataset_dir"]),
-            "manifest": str(config["dataset_dir"] / "selection_manifest.json"),
+            "episode_indices": episode_indices,
         },
         "correction_composition": (
             "T_model_from_ndi_final_mm = T_fine_correction_in_model_frame_mm "
             "@ T_model_from_ndi_after_manual_mm"
         ),
         "image_processing": {
-            "operation_order": ["center_crop", "undistort", "depth_estimation"],
+            "operation_order": ["undistort", "depth_estimation"],
             "source_size": list(calibration.source_size),
-            "crop_origin_xy": list(calibration.crop_origin),
-            "crop_size": list(calibration.crop_size),
-            "K_opencv_after_crop": calibration.intrinsic_crop.tolist(),
+            "image_size": list(calibration.image_size),
+            "K_opencv": calibration.intrinsic.tolist(),
             "distortion_k1_k2_p1_p2_k3": calibration.distortion.tolist(),
         },
         "optimization": {
@@ -468,7 +462,7 @@ def _save_diagnostics(
             )
         )
         panels = [
-            _label(observation.image_bgr, "real crop + undistort"),
+            _label(observation.image_bgr, "real undistorted"),
             _label(_colorize(observation.relative_depth), "relative depth"),
             _label(
                 _colorize_inverse_depth(before, observation.image_bgr.shape[:2]),
@@ -514,14 +508,10 @@ def _label(image: np.ndarray, label: str) -> np.ndarray:
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Run independent rigid fine registration per episode"
+        description="Optimize one shared rigid registration for all discovered episodes"
     )
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG_PATH)
     parser.add_argument("--manual-result", type=Path, default=None)
-    parser.add_argument(
-        "--group", action="append", default=None,
-        help="Episode key from config.json; repeat to run more than one (default: all)",
-    )
     parser.add_argument("--local-files-only", action="store_true")
     return parser.parse_args()
 
@@ -540,25 +530,19 @@ def main() -> None:
         raise ValueError(f"Unsupported manual registration file: {manual_path}")
     calibration = load_camera_calibration(config["camera_params_path"], config["image"])
 
-    selected_groups = args.group or list(config["groups"])
-    unknown = set(selected_groups).difference(config["groups"])
-    if unknown:
-        raise ValueError(f"Unknown registration groups: {sorted(unknown)}")
     estimator = RelativeDepthEstimator(
         config["fine"]["model_id"],
         config["fine"]["huggingface_cache_dir"],
         local_files_only=args.local_files_only,
     )
-    for group_name in selected_groups:
-        result = run_group(
-            group_name,
-            config["groups"][group_name],
-            config,
-            calibration,
-            manual_payload,
-            estimator,
-        )
-        print(f"Saved fine registration: {result}")
+    result = run_registration(
+        config["episodes"],
+        config,
+        calibration,
+        manual_payload,
+        estimator,
+    )
+    print(f"Saved shared fine registration: {result}")
 
 
 if __name__ == "__main__":

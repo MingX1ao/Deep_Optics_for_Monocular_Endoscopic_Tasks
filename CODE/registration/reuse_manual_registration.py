@@ -12,7 +12,7 @@ from .results import load_matrix, manual_result_payload, read_json, write_json
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Reuse the configured manual rigid registration for selected segments"
+        description="Reuse a manual rigid registration for the configured dataset"
     )
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG_PATH)
     parser.add_argument("--source", type=Path, default=None)
@@ -21,7 +21,12 @@ def main() -> None:
     args = parser.parse_args()
 
     config = load_config(args.config)
-    source = (args.source or config["manual_registration_seed_path"]).resolve()
+    source_value = args.source or config.get("manual_registration_seed_path")
+    if source_value is None:
+        raise ValueError(
+            "No manual registration seed is configured; provide --source"
+        )
+    source = source_value.resolve()
     output = (
         args.output or ensure_output_dir(config) / "registration_manual.json"
     ).resolve()

@@ -7,13 +7,18 @@ from typing import Any
 import cv2
 import numpy as np
 
-from .config import DEFAULT_CONFIG_PATH, load_config
+from .config import (
+    DEFAULT_COLLECTION_CONFIG_PATH,
+    DEFAULT_CONFIG_PATH,
+    load_collection_config,
+    load_config,
+)
 from .data import (
     FrameRecord,
     camera_pose_lookup,
-    crop_then_undistort,
+    undistort_image,
     load_camera_calibration,
-    read_group_frames,
+    read_episode_set,
 )
 from .geometry import model_from_camera_pose
 from .renderer import MeshDepthRenderer
@@ -21,28 +26,40 @@ from .results import load_matrix, read_json, timestamp_utc, write_json
 
 
 COLLECTION_FORMAT = "deepoptics-registered-rgb-depth-v1"
-FINE_RESULT_FORMAT = "deepoptics-fine-registration-v4-initial-segments"
+FINE_RESULT_FORMAT = "deepoptics-fine-registration-v1"
 
 
-def _fine_result_path(config: dict[str, Any], episode_index: int) -> Path:
-    return config["output_dir"] / f"registration_fine_episode_{episode_index:04d}.json"
-
-
-def _load_episode_registration(
-    config: dict[str, Any], episode_index: int
-) -> tuple[Path, np.ndarray]:
-    path = _fine_result_path(config, episode_index)
+def _load_shared_registration(config: dict[str, Any]) -> tuple[Path, np.ndarray]:
+    path = config["output_dir"] / "registration_fine.json"
     if not path.is_file():
-        raise FileNotFoundError(
-            f"Missing fine registration for episode {episode_index}: {path}"
-        )
+        raise FileNotFoundError(f"Missing shared fine registration: {path}")
     payload = read_json(path)
     if payload.get("format") != FINE_RESULT_FORMAT:
         raise ValueError(f"Unsupported fine registration format: {path}")
     if payload.get("status") != "complete":
         raise ValueError(f"Fine registration is not complete: {path}")
-    if [int(value) for value in payload.get("episode_indices", [])] != [episode_index]:
-        raise ValueError(f"Fine registration does not belong to episode {episode_index}: {path}")
+    expected_episodes = [int(value) for value in config["episodes"]]
+    result_episodes = [int(value) for value in payload.get("episode_indices", [])]
+    if set(result_episodes) != set(expected_episodes):
+        raise ValueError(
+            f"Fine registration episodes do not match config: {path}"
+        )
+    result_coordinates = payload.get("coordinate_system", {})
+    expected_coordinates = config["coordinate_system"]
+    if result_coordinates.get("orientation_source") != expected_coordinates.get(
+        "orientation_source"
+    ):
+        raise ValueError(f"Fine registration orientation source is stale: {path}")
+    expected_extrinsic = np.asarray(
+        expected_coordinates["T_tool_from_camera_opencv_mm"], dtype=np.float64
+    )
+    result_extrinsic = np.asarray(
+        result_coordinates.get("T_tool_from_camera_opencv_mm", []), dtype=np.float64
+    )
+    if result_extrinsic.shape != (4, 4) or not np.allclose(
+        result_extrinsic, expected_extrinsic, atol=1e-9
+    ):
+        raise ValueError(f"Fine registration camera extrinsic is stale: {path}")
     return path, load_matrix(payload, "T_model_from_ndi_final_mm")
 
 
@@ -68,14 +85,18 @@ def _prepare_staging_dir(output_dir: Path) -> Path:
 
 
 def _split_config(
-    case_name: str, split_name: str, episodes: list[int], crop_size: tuple[int, int]
+    dataset_id: str,
+    case_name: str,
+    split_name: str,
+    episodes: list[int],
+    image_size: tuple[int, int],
 ) -> dict[str, Any]:
-    width, height = crop_size
+    width, height = image_size
     return {
         "format": COLLECTION_FORMAT,
         "data_keys": {
             "case_id": case_name,
-            "dataset_id": "0719_registered",
+            "dataset_id": dataset_id,
             "dataset_split": split_name,
         },
         "resolution": {"height": height, "width": width},
@@ -95,12 +116,11 @@ def _ordered_records(
 
 
 def collect_dataset(
-    config: dict[str, Any], output_dir: Path, dry_run: bool = False
+    config: dict[str, Any],
+    collection: dict[str, Any],
+    output_dir: Path,
+    dry_run: bool = False,
 ) -> dict[str, dict[str, int]]:
-    collection = config.get("collection")
-    if not collection:
-        raise ValueError("Registration config does not define a collection block")
-
     calibration = load_camera_calibration(config["camera_params_path"], config["image"])
     coordinates = config["coordinate_system"]
     all_episodes = sorted(
@@ -112,16 +132,14 @@ def collect_dataset(
         }
     )
     source_dataset_dir = collection["source_dataset_dir"]
-    records_by_episode = read_group_frames(source_dataset_dir, all_episodes)
+    records_by_episode = read_episode_set(source_dataset_dir, all_episodes)
     camera_poses = camera_pose_lookup(
         records_by_episode,
         coordinates["handedness_reflection_axis"],
         coordinates["orientation_source"],
+        coordinates["T_tool_from_camera_opencv_mm"],
     )
-    registrations = {
-        episode: _load_episode_registration(config, episode)
-        for episode in all_episodes
-    }
+    registration_path, model_from_ndi = _load_shared_registration(config)
     counts = {
         case_name: {
             split_name: sum(len(records_by_episode[int(ep)]) for ep in episodes)
@@ -145,7 +163,11 @@ def collect_dataset(
                 split_dir = staging_dir / case_name / split_name
                 image_dir, depth_dir = _prepare_split_dir(split_dir)
                 split_config = _split_config(
-                    case_name, split_name, episodes, calibration.crop_size
+                    collection["dataset_id"],
+                    case_name,
+                    split_name,
+                    episodes,
+                    calibration.image_size,
                 )
                 write_json(split_dir / "config.yml", split_config)
                 samples: list[dict[str, Any]] = []
@@ -159,8 +181,7 @@ def collect_dataset(
                     source = cv2.imread(str(record.image_path), cv2.IMREAD_COLOR)
                     if source is None:
                         raise FileNotFoundError(f"Failed to read RGB image: {record.image_path}")
-                    image = crop_then_undistort(source, calibration)
-                    registration_path, model_from_ndi = registrations[record.episode_index]
+                    image = undistort_image(source, calibration)
                     model_from_camera = model_from_camera_pose(
                         model_from_ndi,
                         camera_poses[(record.episode_index, record.frame_index)],
@@ -207,26 +228,25 @@ def collect_dataset(
                         "created_at_utc": timestamp_utc(),
                         "config": split_config,
                         "registration_config_path": str(config["config_path"]),
+                        "collection_config_path": str(collection["config_path"]),
                         "registration_dataset_dir": str(config["dataset_dir"]),
                         "source_dataset_dir": str(source_dataset_dir),
                         "mesh_path": str(config["mesh_path"]),
                         "camera_params_path": str(config["camera_params_path"]),
                         "image_processing": {
-                            "operation_order": ["center_crop", "undistort"],
+                            "operation_order": ["undistort"],
                             "source_size": list(calibration.source_size),
-                            "crop_origin_xy": list(calibration.crop_origin),
-                            "crop_size": list(calibration.crop_size),
-                            "K_opencv_after_crop": calibration.intrinsic_crop.tolist(),
+                            "image_size": list(calibration.image_size),
+                            "K_opencv": calibration.intrinsic.tolist(),
                             "distortion_k1_k2_p1_p2_k3": calibration.distortion.tolist(),
                         },
-                        "registrations": {
-                            f"episode_{episode:04d}": {
-                                "path": str(registrations[episode][0]),
-                                "T_model_from_ndi_final_mm": registrations[
-                                    episode
-                                ][1].tolist(),
-                            }
-                            for episode in episodes
+                        "registration": {
+                            "path": str(registration_path),
+                            "shared_by_all_episodes": True,
+                            "T_model_from_ndi_final_mm": model_from_ndi.tolist(),
+                            "T_tool_from_camera_opencv_mm": coordinates[
+                                "T_tool_from_camera_opencv_mm"
+                            ],
                         },
                         "frame_count": len(samples),
                         "samples": samples,
@@ -242,9 +262,14 @@ def main() -> None:
     )
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG_PATH)
     parser.add_argument(
+        "--collection-config",
+        type=Path,
+        default=DEFAULT_COLLECTION_CONFIG_PATH,
+    )
+    parser.add_argument(
         "--output-dir",
         type=Path,
-        help="Override collection.output_dir from the registration config",
+        help="Override output_dir from the collection config",
     )
     parser.add_argument(
         "--dry-run",
@@ -254,12 +279,13 @@ def main() -> None:
     args = parser.parse_args()
 
     config = load_config(args.config)
+    collection = load_collection_config(args.collection_config)
     output_dir = (
         args.output_dir.resolve()
         if args.output_dir is not None
-        else config["collection"]["output_dir"]
+        else collection["output_dir"]
     )
-    counts = collect_dataset(config, output_dir, dry_run=args.dry_run)
+    counts = collect_dataset(config, collection, output_dir, dry_run=args.dry_run)
     for case_name, splits in counts.items():
         print(
             f"{case_name}: "

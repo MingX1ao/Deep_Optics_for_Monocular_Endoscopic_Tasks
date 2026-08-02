@@ -1,35 +1,24 @@
 {
-  "dataset_dir": "dataset/0719_test_initial_segments",
+  "dataset_dir": "dataset/0721_test",
   "mesh_path": "dataset/model/DeletedModel.obj",
   "camera_params_path": "dataset/camera_params_scipy.mat",
-  "initial_registration_path": "dataset/0719_test/calibration/model_from_ndi.json",
-  "manual_registration_seed_path": "outputs/registration/0719_test/registration_manual.json",
-  "output_dir": "outputs/registration/0719_test_initial_segments",
+  "initial_registration_path": "dataset/0721_test/calibration/model_from_ndi.json",
+  "manual_registration_seed_path": "outputs/registration/0721_test/registration_manual.json",
+  "output_dir": "outputs/registration/0721_test",
   "coordinate_system": {
-    "tool_is_camera": true,
     "handedness_reflection_axis": "x",
     "translation_conversion": "unchanged",
-    "orientation_source": "handedness_corrected_ndi",
-    "position_offset_validation": {
-      "dataset": "dataset/guang_xin/episode_0002",
-      "correction_applied": false,
-      "positive_roll_circle_radius_mm": 1.1840422776754904,
-      "negative_roll_circle_radius_mm": 0.9970122421647325,
-      "reason": "new fixed-center experiment does not reproduce the previous 13 mm estimate"
-    }
-  },
-  "groups": {
-    "episode_0000": [0],
-    "episode_0001": [1],
-    "episode_0003": [3],
-    "episode_0004": [4],
-    "episode_0005": [5],
-    "episode_0007": [7]
+    "orientation_source": "handedness_corrected_ndi_with_tool_from_camera",
+    "T_tool_from_camera_opencv_mm": [
+      [1.0, 0.0, 0.0, -1.245],
+      [0.0, 0.0, 1.0, -2.4],
+      [0.0, -1.0, 0.0, 0.529],
+      [0.0, 0.0, 0.0, 1.0]
+    ]
   },
   "image": {
     "source_width": 400,
-    "source_height": 400,
-    "crop_size": 200
+    "source_height": 400
   },
   "keyframes": {
     "per_episode": 20,
@@ -61,20 +50,6 @@
   "render": {
     "near_mm": 0.1,
     "far_mm": 1000.0
-  },
-  "collection": {
-    "source_dataset_dir": "dataset/0719_test_initial_segments",
-    "output_dir": "dataset/0719_registered",
-    "cases": {
-      "group_0000_0001_0007": {
-        "train": [0, 1],
-        "val": [7]
-      },
-      "group_0003_0004_0005": {
-        "train": [3, 4],
-        "val": [5]
-      }
-    }
   },
   "visualization": {
     "fps": 15.0,

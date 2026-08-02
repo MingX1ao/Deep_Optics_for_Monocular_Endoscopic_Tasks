@@ -7,7 +7,7 @@ import numpy as np
 import open3d as o3d
 
 from .config import DEFAULT_CONFIG_PATH, ensure_output_dir, load_config
-from .data import FrameRecord, read_group_frames
+from .data import FrameRecord, camera_pose_lookup, read_episode_set
 from .geometry import (
     correction_parameters,
     correction_matrix,
@@ -43,15 +43,24 @@ class ManualRegistration:
         self.mesh = mesh
         self.pivot = np.asarray(mesh.get_axis_aligned_bounding_box().get_center())
 
-        episode_ids = [
-            episode for episodes in config["groups"].values() for episode in episodes
-        ]
-        records_by_episode = read_group_frames(config["dataset_dir"], episode_ids)
+        records_by_episode = read_episode_set(
+            config["dataset_dir"], config["episodes"]
+        )
+        coordinates = config["coordinate_system"]
+        camera_poses = camera_pose_lookup(
+            records_by_episode,
+            coordinates["handedness_reflection_axis"],
+            coordinates["orientation_source"],
+            coordinates["T_tool_from_camera_opencv_mm"],
+        )
         sample_count = int(config["manual"]["frame_sample_count"])
         self.sampled_records = self._sample_records(records_by_episode, sample_count)
         self.base_trajectory_points = np.vstack(
             [
-                (self.session_start @ record.ndi_from_tool)[:3, 3]
+                (
+                    self.session_start
+                    @ camera_poses[(record.episode_index, record.frame_index)]
+                )[:3, 3]
                 for record in self.sampled_records
             ]
         )

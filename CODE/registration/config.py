@@ -2,11 +2,16 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import re
 from typing import Any
+
+import numpy as np
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CONFIG_PATH = Path(__file__).with_name("config.json")
+DEFAULT_COLLECTION_CONFIG_PATH = Path(__file__).with_name("collection_config.json")
+EPISODE_DIRECTORY_PATTERN = re.compile(r"episode_(\d+)$")
 
 
 def load_config(path: str | Path = DEFAULT_CONFIG_PATH) -> dict[str, Any]:
@@ -19,11 +24,19 @@ def load_config(path: str | Path = DEFAULT_CONFIG_PATH) -> dict[str, Any]:
         "mesh_path",
         "camera_params_path",
         "initial_registration_path",
-        "manual_registration_seed_path",
         "output_dir",
     ):
         value = Path(config[key])
         config[key] = value if value.is_absolute() else PROJECT_ROOT / value
+
+    manual_seed = config.get("manual_registration_seed_path")
+    if manual_seed:
+        seed_path = Path(manual_seed)
+        config["manual_registration_seed_path"] = (
+            seed_path if seed_path.is_absolute() else PROJECT_ROOT / seed_path
+        )
+    else:
+        config["manual_registration_seed_path"] = None
 
     cache_value = config["fine"].get("huggingface_cache_dir")
     if cache_value:
@@ -32,16 +45,7 @@ def load_config(path: str | Path = DEFAULT_CONFIG_PATH) -> dict[str, Any]:
             cache_dir if cache_dir.is_absolute() else PROJECT_ROOT / cache_dir
         )
 
-    collection = config.get("collection")
-    if collection:
-        for key in ("source_dataset_dir", "output_dir"):
-            collection_path = Path(collection[key])
-            collection[key] = (
-                collection_path
-                if collection_path.is_absolute()
-                else PROJECT_ROOT / collection_path
-            )
-
+    config["episodes"] = discover_episode_indices(config["dataset_dir"])
     config["config_path"] = config_path
     _validate_config(config)
     return config
@@ -52,7 +56,6 @@ def _validate_config(config: dict[str, Any]) -> None:
         "mesh_path",
         "camera_params_path",
         "initial_registration_path",
-        "manual_registration_seed_path",
     )
     for key in required_files:
         if not config[key].is_file():
@@ -61,66 +64,91 @@ def _validate_config(config: dict[str, Any]) -> None:
         raise FileNotFoundError(f"Dataset directory does not exist: {config['dataset_dir']}")
 
     image = config["image"]
-    crop_size = int(image["crop_size"])
     width = int(image["source_width"])
     height = int(image["source_height"])
-    if crop_size <= 0 or crop_size > min(width, height):
-        raise ValueError("image.crop_size must fit inside the source image")
-    if (width - crop_size) % 2 or (height - crop_size) % 2:
-        raise ValueError("The configured center crop must have integral pixel offsets")
+    if width <= 0 or height <= 0:
+        raise ValueError("image source dimensions must be positive")
 
     coordinates = config["coordinate_system"]
-    if coordinates.get("orientation_source") != "handedness_corrected_ndi":
+    if coordinates.get("orientation_source") != (
+        "handedness_corrected_ndi_with_tool_from_camera"
+    ):
         raise ValueError("coordinate_system.orientation_source is unsupported")
+    tool_from_camera = np.asarray(
+        coordinates.get("T_tool_from_camera_opencv_mm"), dtype=np.float64
+    )
+    if tool_from_camera.shape != (4, 4):
+        raise ValueError(
+            "coordinate_system.T_tool_from_camera_opencv_mm must have shape (4, 4)"
+        )
+    if not np.all(np.isfinite(tool_from_camera)):
+        raise ValueError("T_tool_from_camera_opencv_mm contains non-finite values")
+    if not np.allclose(tool_from_camera[3], [0.0, 0.0, 0.0, 1.0]):
+        raise ValueError("T_tool_from_camera_opencv_mm has an invalid last row")
+    rotation = tool_from_camera[:3, :3]
+    if not np.allclose(rotation.T @ rotation, np.eye(3), atol=1e-8):
+        raise ValueError("T_tool_from_camera_opencv_mm rotation is not orthonormal")
+    if not np.isclose(np.linalg.det(rotation), 1.0, atol=1e-8):
+        raise ValueError("T_tool_from_camera_opencv_mm rotation determinant is not +1")
 
-    episode_ids = [episode for group in config["groups"].values() for episode in group]
-    if len(episode_ids) != len(set(episode_ids)):
-        raise ValueError("An episode may belong to only one fine-registration group")
-    for episode in episode_ids:
-        episode_dir = config["dataset_dir"] / f"episode_{int(episode):04d}"
-        if not episode_dir.is_dir():
-            raise FileNotFoundError(f"Configured episode does not exist: {episode_dir}")
+    if not config["episodes"]:
+        raise ValueError(
+            f"No episode_XXXX directories found in {config['dataset_dir']}"
+        )
 
-    collection = config.get("collection")
-    if collection:
-        if not collection["source_dataset_dir"].is_dir():
-            raise FileNotFoundError(
-                "Collection source dataset does not exist: "
-                f"{collection['source_dataset_dir']}"
-            )
-        collected_episodes: list[int] = []
-        for case_name, splits in collection.get("cases", {}).items():
-            if set(splits) != {"train", "val"}:
-                raise ValueError(
-                    f"Collection case {case_name!r} must define exactly train and val"
-                )
-            for split_name, episodes in splits.items():
-                if not episodes:
-                    raise ValueError(
-                        f"Collection case {case_name!r} has an empty {split_name} split"
-                    )
-                for episode in episodes:
-                    episode_index = int(episode)
-                    episode_dir = (
-                        collection["source_dataset_dir"]
-                        / f"episode_{episode_index:04d}"
-                    )
-                    if not episode_dir.is_dir():
-                        raise FileNotFoundError(
-                            f"Collection episode does not exist: {episode_dir}"
-                        )
-                    collected_episodes.append(episode_index)
-        if not collection.get("cases"):
-            raise ValueError("collection.cases must not be empty")
-        if len(collected_episodes) != len(set(collected_episodes)):
-            raise ValueError("An episode may occur only once in collection.cases")
-        if set(collected_episodes) != set(int(value) for value in episode_ids):
-            raise ValueError(
-                "collection.cases must cover exactly the configured registration episodes"
-            )
+
+def discover_episode_indices(dataset_dir: str | Path) -> list[int]:
+    root = Path(dataset_dir)
+    episodes: list[int] = []
+    for path in root.iterdir():
+        if not path.is_dir():
+            continue
+        match = EPISODE_DIRECTORY_PATTERN.fullmatch(path.name)
+        if match is not None:
+            episodes.append(int(match.group(1)))
+    if len(episodes) != len(set(episodes)):
+        raise ValueError(f"Duplicate numeric episode directories found in {root}")
+    return sorted(episodes)
 
 
 def ensure_output_dir(config: dict[str, Any]) -> Path:
     output_dir = config["output_dir"]
     output_dir.mkdir(parents=True, exist_ok=True)
     return output_dir
+
+
+def load_collection_config(
+    path: str | Path = DEFAULT_COLLECTION_CONFIG_PATH,
+) -> dict[str, Any]:
+    config_path = Path(path).resolve()
+    with config_path.open("r", encoding="utf-8") as handle:
+        config = json.load(handle)
+    for key in ("source_dataset_dir", "output_dir"):
+        value = Path(config[key])
+        config[key] = value if value.is_absolute() else PROJECT_ROOT / value
+    config["config_path"] = config_path
+
+    if not str(config.get("dataset_id", "")).strip():
+        raise ValueError("collection dataset_id must not be empty")
+    source_dir = config["source_dataset_dir"]
+    if not source_dir.is_dir():
+        raise FileNotFoundError(f"Collection source dataset does not exist: {source_dir}")
+    collected_episodes: list[int] = []
+    cases = config.get("cases", {})
+    if not cases:
+        raise ValueError("collection cases must not be empty")
+    for case_name, splits in cases.items():
+        if set(splits) != {"train", "val"}:
+            raise ValueError(f"Collection case {case_name!r} must define train and val")
+        for split_name, episodes in splits.items():
+            if not episodes:
+                raise ValueError(f"Collection case {case_name!r} has an empty {split_name}")
+            for episode in episodes:
+                episode_index = int(episode)
+                episode_dir = source_dir / f"episode_{episode_index:04d}"
+                if not episode_dir.is_dir():
+                    raise FileNotFoundError(f"Collection episode does not exist: {episode_dir}")
+                collected_episodes.append(episode_index)
+    if len(collected_episodes) != len(set(collected_episodes)):
+        raise ValueError("An episode may occur only once in collection cases")
+    return config

@@ -12,9 +12,7 @@ from .geometry import matrix_to_list, validate_rigid_transform
 
 MATRIX_CONVENTION = (
     "T_model_from_camera_i = T_model_from_ndi @ "
-    "handedness_corrected(T_ndi_from_tool_i); selected initial trajectory segments "
-    "do not use D1/D2 motor rotation; tool position is treated as camera position "
-    "and translation is unchanged"
+    "handedness_corrected(T_ndi_from_tool_i) @ T_tool_from_camera_opencv"
 )
 
 

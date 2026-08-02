@@ -1,0 +1,11 @@
+{
+  "dataset_id": "0721_registered",
+  "source_dataset_dir": "dataset/0721_test",
+  "output_dir": "dataset/0721_registered",
+  "cases": {
+    "dataset_0000_0001_0002_0003": {
+      "train": [0, 1, 2],
+      "val": [3]
+    }
+  }
+}

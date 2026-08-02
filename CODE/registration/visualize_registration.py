@@ -10,10 +10,10 @@ import numpy as np
 from .config import DEFAULT_CONFIG_PATH, ensure_output_dir, load_config
 from .data import (
     CameraCalibration,
-    crop_then_undistort,
+    undistort_image,
     camera_pose_lookup,
     load_camera_calibration,
-    read_group_frames,
+    read_episode_set,
 )
 from .depth_estimation import robust_normalize
 from .geometry import model_from_camera_pose
@@ -35,9 +35,8 @@ def load_registration_result(
     return payload, load_matrix(payload, matrix_key)
 
 
-def render_group_video(
+def render_comparison_video(
     *,
-    group_name: str,
     episode_indices: list[int],
     config: dict[str, Any],
     calibration: CameraCalibration,
@@ -49,6 +48,7 @@ def render_group_video(
     codec: str,
     handedness_axis: str,
     orientation_source: str,
+    tool_from_camera_opencv_mm: np.ndarray,
     max_frames: int | None = None,
 ) -> int:
     if frame_step <= 0:
@@ -58,9 +58,12 @@ def render_group_video(
     if len(codec) != 4:
         raise ValueError("The OpenCV video codec must contain exactly four characters")
 
-    records_by_episode = read_group_frames(config["dataset_dir"], episode_indices)
+    records_by_episode = read_episode_set(config["dataset_dir"], episode_indices)
     camera_poses = camera_pose_lookup(
-        records_by_episode, handedness_axis, orientation_source
+        records_by_episode,
+        handedness_axis,
+        orientation_source,
+        tool_from_camera_opencv_mm,
     )
     records = [
         record
@@ -70,9 +73,9 @@ def render_group_video(
     if max_frames is not None:
         records = records[:max_frames]
     if not records:
-        raise ValueError(f"No frames selected for {group_name}")
+        raise ValueError("No frames selected")
 
-    width, height = calibration.crop_size
+    width, height = calibration.image_size
     output_path.parent.mkdir(parents=True, exist_ok=True)
     temporary_path = output_path.with_name(output_path.stem + ".tmp" + output_path.suffix)
     writer = cv2.VideoWriter(
@@ -98,7 +101,7 @@ def render_group_video(
                 if source is None:
                     print(f"Skipping unreadable image: {record.image_path}")
                     continue
-                real = crop_then_undistort(source, calibration)
+                real = undistort_image(source, calibration)
                 manual_depth = renderer.render(
                     model_from_camera_pose(
                         manual_model_from_ndi,
@@ -112,11 +115,11 @@ def render_group_video(
                     )
                 )
                 header = (
-                    f"{group_name} | episode {record.episode_index:04d} | "
+                    f"episode {record.episode_index:04d} | "
                     f"frame {record.frame_index:06d}"
                 )
                 panels = [
-                    _label(real, "real crop + undistort", header),
+                    _label(real, "real undistorted", header),
                     _label(
                         _colorize_inverse_depth(manual_depth, (height, width)),
                         "manual registration",
@@ -129,13 +132,13 @@ def render_group_video(
                 writer.write(np.hstack(panels))
                 written += 1
                 if index == 1 or index % 100 == 0 or index == len(records):
-                    print(f"{group_name}: rendered {index}/{len(records)} frames")
+                    print(f"Rendered {index}/{len(records)} frames")
     finally:
         writer.release()
 
     if written == 0:
         temporary_path.unlink(missing_ok=True)
-        raise RuntimeError(f"No video frames were written for {group_name}")
+        raise RuntimeError("No video frames were written")
     temporary_path.replace(output_path)
     return written
 
@@ -187,12 +190,6 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG_PATH)
     parser.add_argument("--manual-result", type=Path, default=None)
-    parser.add_argument(
-        "--group",
-        action="append",
-        default=None,
-        help="Episode key from config.json; repeat for multiple episodes (default: all)",
-    )
     parser.add_argument("--output-dir", type=Path, default=None)
     parser.add_argument("--fps", type=float, default=None)
     parser.add_argument("--frame-step", type=int, default=None)
@@ -218,10 +215,6 @@ def main() -> None:
     )
     calibration = load_camera_calibration(config["camera_params_path"], config["image"])
 
-    selected_groups = args.group or list(config["groups"])
-    unknown = set(selected_groups).difference(config["groups"])
-    if unknown:
-        raise ValueError(f"Unknown registration groups: {sorted(unknown)}")
     settings = config["visualization"]
     fps = float(args.fps if args.fps is not None else settings["fps"])
     frame_step = int(
@@ -229,52 +222,61 @@ def main() -> None:
     )
     codec = str(settings["codec"])
 
-    for group_name in selected_groups:
-        fine_path = registration_dir / f"registration_fine_{group_name}.json"
-        fine_payload, fine = load_registration_result(
-            fine_path,
-            "deepoptics-fine-registration-v4-initial-segments",
-            "T_model_from_ndi_final_mm",
+    fine_path = registration_dir / "registration_fine.json"
+    fine_payload, fine = load_registration_result(
+        fine_path,
+        "deepoptics-fine-registration-v1",
+        "T_model_from_ndi_final_mm",
+    )
+    if set(int(value) for value in fine_payload.get("episode_indices", [])) != set(
+        config["episodes"]
+    ):
+        raise ValueError(f"Fine result episodes do not match config: {fine_path}")
+    result_coordinates = fine_payload.get("coordinate_system", {})
+    expected_axis = config["coordinate_system"]["handedness_reflection_axis"]
+    if result_coordinates.get("handedness_reflection_axis") != expected_axis:
+        raise ValueError(
+            f"Fine result was not generated with the configured {expected_axis!r}-axis "
+            f"handedness conversion; rerun fine registration: {fine_path}"
         )
-        if fine_payload.get("group_name") != group_name:
-            raise ValueError(f"Fine result group mismatch: {fine_path}")
-        result_coordinates = fine_payload.get("coordinate_system", {})
-        expected_axis = config["coordinate_system"]["handedness_reflection_axis"]
-        if result_coordinates.get("handedness_reflection_axis") != expected_axis:
-            raise ValueError(
-                f"Fine result was not generated with the configured {expected_axis!r}-axis "
-                f"handedness conversion; rerun fine registration: {fine_path}"
-            )
-        expected_source = config["coordinate_system"]["orientation_source"]
-        if result_coordinates.get("orientation_source") != expected_source:
-            raise ValueError(
-                "Fine result uses a different orientation source; rerun fine "
-                f"registration: {fine_path}"
-            )
-        if result_coordinates.get("motor_rotation_used") is not False:
-            raise ValueError(
-                "Fine result uses motor rotation; rerun "
-                f"fine registration: {fine_path}"
-            )
-        output_path = output_dir / f"registration_comparison_{group_name}.mp4"
-        frame_count = render_group_video(
-            group_name=group_name,
-            episode_indices=config["groups"][group_name],
-            config=config,
-            calibration=calibration,
-            manual_model_from_ndi=manual,
-            fine_model_from_ndi=fine,
-            output_path=output_path,
-            fps=fps,
-            frame_step=frame_step,
-            codec=codec,
-            handedness_axis=config["coordinate_system"][
-                "handedness_reflection_axis"
-            ],
-            orientation_source=expected_source,
-            max_frames=args.max_frames,
+    expected_source = config["coordinate_system"]["orientation_source"]
+    if result_coordinates.get("orientation_source") != expected_source:
+        raise ValueError(
+            "Fine result uses a different orientation source; rerun fine "
+            f"registration: {fine_path}"
         )
-        print(f"Saved {frame_count}-frame comparison video: {output_path}")
+    expected_extrinsic = np.asarray(
+        config["coordinate_system"]["T_tool_from_camera_opencv_mm"],
+        dtype=np.float64,
+    )
+    result_extrinsic = np.asarray(
+        result_coordinates.get("T_tool_from_camera_opencv_mm", []),
+        dtype=np.float64,
+    )
+    if result_extrinsic.shape != (4, 4) or not np.allclose(
+        result_extrinsic, expected_extrinsic, atol=1e-9
+    ):
+        raise ValueError(
+            "Fine result uses a different tool-from-camera transform; rerun fine "
+            f"registration: {fine_path}"
+        )
+    output_path = output_dir / "registration_comparison.mp4"
+    frame_count = render_comparison_video(
+        episode_indices=config["episodes"],
+        config=config,
+        calibration=calibration,
+        manual_model_from_ndi=manual,
+        fine_model_from_ndi=fine,
+        output_path=output_path,
+        fps=fps,
+        frame_step=frame_step,
+        codec=codec,
+        handedness_axis=expected_axis,
+        orientation_source=expected_source,
+        tool_from_camera_opencv_mm=expected_extrinsic,
+        max_frames=args.max_frames,
+    )
+    print(f"Saved {frame_count}-frame comparison video: {output_path}")
 
 
 if __name__ == "__main__":
