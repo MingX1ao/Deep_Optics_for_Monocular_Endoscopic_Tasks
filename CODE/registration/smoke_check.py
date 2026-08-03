@@ -43,7 +43,6 @@ def main() -> None:
     coordinates = config["coordinate_system"]
     camera_poses = camera_pose_lookup(
         records,
-        coordinates["handedness_reflection_axis"],
         coordinates["orientation_source"],
         coordinates["T_tool_from_camera_opencv_mm"],
     )
@@ -67,6 +66,7 @@ def main() -> None:
         calibration,
         render_settings["near_mm"],
         render_settings["far_mm"],
+        render_settings["pixel_transform"],
     ) as renderer:
         depth = renderer.render(model_from_camera_pose(initial, first_camera_pose))
     if depth is None:

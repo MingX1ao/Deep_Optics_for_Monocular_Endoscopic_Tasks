@@ -7,7 +7,13 @@ import numpy as np
 
 from .config import DEFAULT_CONFIG_PATH, ensure_output_dir, load_config
 from .geometry import correction_parameters, load_initial_model_from_ndi
-from .results import load_matrix, manual_result_payload, read_json, write_json
+from .results import (
+    MATRIX_CONVENTION,
+    load_matrix,
+    manual_result_payload,
+    read_json,
+    write_json,
+)
 
 
 def main() -> None:
@@ -36,6 +42,11 @@ def main() -> None:
     source_payload = read_json(source)
     if source_payload.get("format") != "deepoptics-manual-registration-v1":
         raise ValueError(f"Unsupported source manual result: {source}")
+    if source_payload.get("matrix_convention") != MATRIX_CONVENTION:
+        raise ValueError(
+            "The source manual result uses a stale coordinate convention; "
+            "rerun manual registration"
+        )
     initial, _ = load_initial_model_from_ndi(config["initial_registration_path"])
     source_initial = load_matrix(source_payload, "T_model_from_ndi_initial_mm")
     if not np.allclose(source_initial, initial, atol=1e-6):

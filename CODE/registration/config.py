@@ -70,9 +70,7 @@ def _validate_config(config: dict[str, Any]) -> None:
         raise ValueError("image source dimensions must be positive")
 
     coordinates = config["coordinate_system"]
-    if coordinates.get("orientation_source") != (
-        "handedness_corrected_ndi_with_tool_from_camera"
-    ):
+    if coordinates.get("orientation_source") != "raw_ndi_with_tool_from_camera":
         raise ValueError("coordinate_system.orientation_source is unsupported")
     tool_from_camera = np.asarray(
         coordinates.get("T_tool_from_camera_opencv_mm"), dtype=np.float64
@@ -90,6 +88,11 @@ def _validate_config(config: dict[str, Any]) -> None:
         raise ValueError("T_tool_from_camera_opencv_mm rotation is not orthonormal")
     if not np.isclose(np.linalg.det(rotation), 1.0, atol=1e-8):
         raise ValueError("T_tool_from_camera_opencv_mm rotation determinant is not +1")
+
+    if config["render"].get("pixel_transform") not in {"none", "rotate_180"}:
+        raise ValueError(
+            "render.pixel_transform must be one of: none, rotate_180"
+        )
 
     if not config["episodes"]:
         raise ValueError(

@@ -9,31 +9,29 @@ this convention:
 
 ```text
 T_model_from_camera_i = T_model_from_ndi
-                      @ handedness_corrected(T_ndi_from_tool_i)
+                      @ T_ndi_from_tool_i
                       @ T_tool_from_camera_opencv
 ```
 
-The physical tool and camera axes are parallel: tool `+X` is image-right, tool
-`+Y` is the forward optical axis, and tool `+Z` is image-up. OpenCV uses `+X`
-right, `+Y` down, and `+Z` forward, so `T_tool_from_camera_opencv` includes a
-`-90 degree` rotation about `X`. Its translation is the camera origin expressed
-in the tool frame: `[-1.245, -2.400, 0.529] mm`.
+The CSV NDI rotation is used unchanged and `T_tool_from_camera_opencv` has an
+identity rotation, so no axis symmetry is applied. The measured difference
+between the real camera image and the Open3D view is a 180-degree image-plane
+rotation. The renderer compensates it with `pixel_transform: rotate_180`; this
+is not a reflection. The tool-to-camera translation is the
+camera origin expressed in the tool frame: `[-1.245, -2.400, 0.529] mm`.
+Fine results record the pixel transform, and incompatible results are rejected
+before visualization or dataset collection.
 
 The initial calibration, manual correction, and fine correction are shared by
 all configured episodes. Fine registration optimizes one matrix using keyframes
 from every episode listed in `config.json` and writes one result.
 
-NDI and OpenCV use opposite handedness for the camera left-right axis. Before
-rendering, every NDI rotation is converted with `Sx = diag(-1, 1, 1)`:
-
-```text
-R_opencv = Sx @ R_ndi @ Sx
-```
-
-This reverses the affected rotation directions while keeping a proper rotation
-with determinant `+1`. The recorded NDI translation is unchanged during this
-handedness conversion; the calibrated tool-to-camera transform is composed
-afterward to obtain the camera center.
+NDI rotations and translations are consumed exactly as recorded. The calibrated
+tool-to-camera translation is composed afterward to obtain the camera center.
+For the 180-degree output rotation, Open3D receives the compensated principal
+point `(width - 1 - cx, height - 1 - cy)` before the rendered depth buffer is
+rotated. The final output therefore retains the calibrated camera principal
+point.
 Registration uses only synchronized camera and NDI records; motor actions and
 motor angles are not inputs to camera orientation or position.
 
@@ -67,8 +65,8 @@ Run the complete workflow from the repository root:
 conda activate deepoptics-registration
 $env:PYTHONPATH = "CODE"
 
-# 1. Reuse the previously completed shared manual correction.
-python -m registration.reuse_manual_registration
+# 1. Create a new shared manual correction for the configured axis convention.
+python -m registration.manual_registration
 
 # 2. Optimize one shared fine registration from all discovered episodes.
 python -m registration.fine_registration --local-files-only
@@ -76,6 +74,9 @@ python -m registration.fine_registration --local-files-only
 # 3. Render one full comparison video using the shared matrix.
 python -m registration.visualize_registration
 ```
+
+Manual and fine results created with the former `+Y` optical-axis or reflected
+NDI convention are rejected as stale. They must not be reused or resumed.
 
 After registration is complete, collect paired undistorted RGB images and
 rendered metric depth maps:

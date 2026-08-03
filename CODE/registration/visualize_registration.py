@@ -18,7 +18,7 @@ from .data import (
 from .depth_estimation import robust_normalize
 from .geometry import model_from_camera_pose
 from .renderer import MeshDepthRenderer
-from .results import load_matrix, read_json
+from .results import MATRIX_CONVENTION, load_matrix, read_json
 
 
 def load_registration_result(
@@ -32,6 +32,10 @@ def load_registration_result(
     if expected_format.startswith("deepoptics-fine-registration-"):
         if payload.get("status") != "complete":
             raise ValueError(f"Fine registration is not complete: {path}")
+    if payload.get("matrix_convention") != MATRIX_CONVENTION:
+        raise ValueError(
+            f"Registration result uses a stale coordinate convention: {path}"
+        )
     return payload, load_matrix(payload, matrix_key)
 
 
@@ -46,7 +50,6 @@ def render_comparison_video(
     fps: float,
     frame_step: int,
     codec: str,
-    handedness_axis: str,
     orientation_source: str,
     tool_from_camera_opencv_mm: np.ndarray,
     max_frames: int | None = None,
@@ -61,7 +64,6 @@ def render_comparison_video(
     records_by_episode = read_episode_set(config["dataset_dir"], episode_indices)
     camera_poses = camera_pose_lookup(
         records_by_episode,
-        handedness_axis,
         orientation_source,
         tool_from_camera_opencv_mm,
     )
@@ -95,6 +97,7 @@ def render_comparison_video(
             calibration,
             render_settings["near_mm"],
             render_settings["far_mm"],
+            render_settings["pixel_transform"],
         ) as renderer:
             for index, record in enumerate(records, start=1):
                 source = cv2.imread(str(record.image_path), cv2.IMREAD_COLOR)
@@ -233,12 +236,6 @@ def main() -> None:
     ):
         raise ValueError(f"Fine result episodes do not match config: {fine_path}")
     result_coordinates = fine_payload.get("coordinate_system", {})
-    expected_axis = config["coordinate_system"]["handedness_reflection_axis"]
-    if result_coordinates.get("handedness_reflection_axis") != expected_axis:
-        raise ValueError(
-            f"Fine result was not generated with the configured {expected_axis!r}-axis "
-            f"handedness conversion; rerun fine registration: {fine_path}"
-        )
     expected_source = config["coordinate_system"]["orientation_source"]
     if result_coordinates.get("orientation_source") != expected_source:
         raise ValueError(
@@ -260,6 +257,14 @@ def main() -> None:
             "Fine result uses a different tool-from-camera transform; rerun fine "
             f"registration: {fine_path}"
         )
+    if (
+        fine_payload.get("image_processing", {}).get("render_pixel_transform")
+        != config["render"]["pixel_transform"]
+    ):
+        raise ValueError(
+            "Fine result uses a different render pixel transform; rerun fine "
+            f"registration: {fine_path}"
+        )
     output_path = output_dir / "registration_comparison.mp4"
     frame_count = render_comparison_video(
         episode_indices=config["episodes"],
@@ -271,7 +276,6 @@ def main() -> None:
         fps=fps,
         frame_step=frame_step,
         codec=codec,
-        handedness_axis=expected_axis,
         orientation_source=expected_source,
         tool_from_camera_opencv_mm=expected_extrinsic,
         max_frames=args.max_frames,

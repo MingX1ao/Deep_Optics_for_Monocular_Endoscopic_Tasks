@@ -6,13 +6,12 @@
   "manual_registration_seed_path": "outputs/registration/0721_test/registration_manual.json",
   "output_dir": "outputs/registration/0721_test",
   "coordinate_system": {
-    "handedness_reflection_axis": "x",
     "translation_conversion": "unchanged",
-    "orientation_source": "handedness_corrected_ndi_with_tool_from_camera",
+    "orientation_source": "raw_ndi_with_tool_from_camera",
     "T_tool_from_camera_opencv_mm": [
       [1.0, 0.0, 0.0, -1.245],
-      [0.0, 0.0, 1.0, -2.4],
-      [0.0, -1.0, 0.0, 0.529],
+      [0.0, 1.0, 0.0, -2.4],
+      [0.0, 0.0, 1.0, 0.529],
       [0.0, 0.0, 0.0, 1.0]
     ]
   },
@@ -49,7 +48,8 @@
   },
   "render": {
     "near_mm": 0.1,
-    "far_mm": 1000.0
+    "far_mm": 1000.0,
+    "pixel_transform": "rotate_180"
   },
   "visualization": {
     "fps": 15.0,

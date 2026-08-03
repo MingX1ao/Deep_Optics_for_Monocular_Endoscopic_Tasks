@@ -14,7 +14,13 @@ from .geometry import (
     load_initial_model_from_ndi,
     transform_points,
 )
-from .results import load_matrix, manual_result_payload, read_json, write_json
+from .results import (
+    MATRIX_CONVENTION,
+    load_matrix,
+    manual_result_payload,
+    read_json,
+    write_json,
+)
 
 
 class ManualRegistration:
@@ -49,7 +55,6 @@ class ManualRegistration:
         coordinates = config["coordinate_system"]
         camera_poses = camera_pose_lookup(
             records_by_episode,
-            coordinates["handedness_reflection_axis"],
             coordinates["orientation_source"],
             coordinates["T_tool_from_camera_opencv_mm"],
         )
@@ -85,6 +90,10 @@ class ManualRegistration:
         payload = read_json(path)
         if payload.get("format") != "deepoptics-manual-registration-v1":
             raise ValueError(f"Unsupported manual registration file: {path}")
+        if payload.get("matrix_convention") != MATRIX_CONVENTION:
+            raise ValueError(
+                f"Manual registration uses a stale coordinate convention: {path}"
+            )
         saved_initial = load_matrix(payload, "T_model_from_ndi_initial_mm")
         if not np.allclose(saved_initial, self.initial, atol=1e-6):
             raise ValueError(

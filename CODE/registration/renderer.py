@@ -9,6 +9,19 @@ from .data import CameraCalibration
 from .geometry import validate_rigid_transform
 
 
+def rotate_180_principal_point(
+    width: int, height: int, principal_x: float, principal_y: float
+) -> tuple[float, float]:
+    return (
+        float(width - 1) - float(principal_x),
+        float(height - 1) - float(principal_y),
+    )
+
+
+def rotate_image_180(image: np.ndarray) -> np.ndarray:
+    return np.ascontiguousarray(image[::-1, ::-1])
+
+
 class MeshDepthRenderer:
     """Reusable Open3D pinhole depth renderer in millimeter model units."""
 
@@ -18,11 +31,15 @@ class MeshDepthRenderer:
         calibration: CameraCalibration,
         near_mm: float,
         far_mm: float,
+        pixel_transform: str,
     ) -> None:
         self.width, self.height = calibration.image_size
         self.intrinsic_matrix = calibration.intrinsic
         self.near_mm = float(near_mm)
         self.far_mm = float(far_mm)
+        if pixel_transform not in {"none", "rotate_180"}:
+            raise ValueError(f"Unsupported render pixel transform: {pixel_transform!r}")
+        self.pixel_transform = pixel_transform
 
         mesh = o3d.io.read_triangle_mesh(str(mesh_path), enable_post_processing=True)
         if mesh.is_empty():
@@ -48,6 +65,10 @@ class MeshDepthRenderer:
         fy = float(self.intrinsic_matrix[1, 1])
         cx = float(self.intrinsic_matrix[0, 2])
         cy = float(self.intrinsic_matrix[1, 2])
+        if self.pixel_transform == "rotate_180":
+            cx, cy = rotate_180_principal_point(
+                self.width, self.height, cx, cy
+            )
         self.intrinsic = o3d.camera.PinholeCameraIntrinsic(
             self.width, self.height, fx, fy, cx, cy
         )
@@ -72,6 +93,8 @@ class MeshDepthRenderer:
             self.visualizer.capture_depth_float_buffer(do_render=True),
             dtype=np.float32,
         ).copy()
+        if self.pixel_transform == "rotate_180":
+            depth = rotate_image_180(depth)
         if depth.shape != (self.height, self.width) or not np.any(depth > 0):
             return None
         return depth

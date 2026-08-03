@@ -272,7 +272,6 @@ def run_registration(
     coordinates = config["coordinate_system"]
     camera_poses = camera_pose_lookup(
         records,
-        coordinates["handedness_reflection_axis"],
         coordinates["orientation_source"],
         coordinates["T_tool_from_camera_opencv_mm"],
     )
@@ -294,6 +293,7 @@ def run_registration(
         calibration,
         render_settings["near_mm"],
         render_settings["far_mm"],
+        render_settings["pixel_transform"],
     ) as renderer:
         objective = RegistrationObjective(
             observations,
@@ -393,10 +393,7 @@ def _write_registration_result(
         "translation_unit": "millimeter",
         "scale_optimized": False,
         "coordinate_system": {
-            "handedness_reflection_axis": config["coordinate_system"][
-                "handedness_reflection_axis"
-            ],
-            "rotation_conversion": "R_corrected = S_axis @ R_ndi @ S_axis",
+            "rotation_conversion": "unchanged",
             "translation_conversion": "unchanged",
             "orientation_source": config["coordinate_system"]["orientation_source"],
             "T_tool_from_camera_opencv_mm": config["coordinate_system"][
@@ -413,6 +410,7 @@ def _write_registration_result(
         ),
         "image_processing": {
             "operation_order": ["undistort", "depth_estimation"],
+            "render_pixel_transform": config["render"]["pixel_transform"],
             "source_size": list(calibration.source_size),
             "image_size": list(calibration.image_size),
             "K_opencv": calibration.intrinsic.tolist(),
@@ -528,6 +526,11 @@ def main() -> None:
     manual_payload = read_json(manual_path)
     if manual_payload.get("format") != "deepoptics-manual-registration-v1":
         raise ValueError(f"Unsupported manual registration file: {manual_path}")
+    if manual_payload.get("matrix_convention") != MATRIX_CONVENTION:
+        raise ValueError(
+            "Manual registration uses a stale coordinate convention; rerun manual "
+            f"registration: {manual_path}"
+        )
     calibration = load_camera_calibration(config["camera_params_path"], config["image"])
 
     estimator = RelativeDepthEstimator(

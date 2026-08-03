@@ -15,13 +15,12 @@ from registration.data import (
     read_episode_set,
 )
 from registration.geometry import (
-    convert_ndi_pose_handedness,
     correction_parameters,
     correction_matrix,
     load_initial_model_from_ndi,
 )
 from registration.results import load_matrix, read_json
-from scipy.spatial.transform import Rotation
+from registration.renderer import rotate_180_principal_point, rotate_image_180
 
 
 class RegistrationContractTests(unittest.TestCase):
@@ -39,6 +38,23 @@ class RegistrationContractTests(unittest.TestCase):
             [202.83835512352803, 199.10456446276822],
         )
         self.assertEqual(calibration.image_size, (400, 400))
+
+    def test_render_rotation_preserves_camera_principal_point(self) -> None:
+        width, height = 400, 400
+        camera_point = (202.83835512352803, 199.10456446276822)
+        render_point = rotate_180_principal_point(
+            width, height, *camera_point
+        )
+        np.testing.assert_allclose(
+            rotate_180_principal_point(width, height, *render_point),
+            camera_point,
+        )
+        image = np.arange(12).reshape(3, 4)
+        np.testing.assert_array_equal(
+            rotate_image_180(image),
+            image[::-1, ::-1],
+        )
+        self.assertEqual(self.config["render"]["pixel_transform"], "rotate_180")
 
     def test_correction_rotation_keeps_pivot_fixed(self) -> None:
         pivot = np.array([6.0, -2.0, 11.0])
@@ -60,24 +76,14 @@ class RegistrationContractTests(unittest.TestCase):
         self.assertAlmostEqual(float(np.linalg.det(matrix[:3, :3])), 1.0, places=6)
         self.assertFalse(metadata["with_scaling"])
 
-    def test_x_handedness_conversion_reverses_z_rotation(self) -> None:
-        pose = np.eye(4)
-        pose[:3, :3] = Rotation.from_euler("z", 20, degrees=True).as_matrix()
-        converted = convert_ndi_pose_handedness(pose, "x")
-        angle = Rotation.from_matrix(converted[:3, :3]).as_euler(
-            "xyz", degrees=True
-        )[2]
-        self.assertAlmostEqual(float(angle), -20.0, places=8)
-        self.assertAlmostEqual(float(np.linalg.det(converted[:3, :3])), 1.0)
-
-    def test_tool_from_camera_extrinsic_matches_measured_axes(self) -> None:
+    def test_tool_from_camera_extrinsic_has_no_axis_transform(self) -> None:
         transform = np.asarray(
             self.config["coordinate_system"]["T_tool_from_camera_opencv_mm"],
             dtype=np.float64,
         )
         np.testing.assert_allclose(transform[:3, 0], [1.0, 0.0, 0.0])
-        np.testing.assert_allclose(transform[:3, 1], [0.0, 0.0, -1.0])
-        np.testing.assert_allclose(transform[:3, 2], [0.0, 1.0, 0.0])
+        np.testing.assert_allclose(transform[:3, 1], [0.0, 1.0, 0.0])
+        np.testing.assert_allclose(transform[:3, 2], [0.0, 0.0, 1.0])
         np.testing.assert_allclose(transform[:3, 3], [-1.245, -2.4, 0.529])
         self.assertAlmostEqual(float(np.linalg.det(transform[:3, :3])), 1.0)
 
@@ -123,19 +129,58 @@ class RegistrationContractTests(unittest.TestCase):
         )
         self.assertIn("T_model_from_camera_i", manual["matrix_convention"])
 
-    def test_camera_poses_cover_episodes_and_are_rigid(self) -> None:
+    def test_camera_poses_use_raw_ndi_rotation(self) -> None:
         episodes = self.config["episodes"]
         records = read_episode_set(self.config["dataset_dir"], episodes)
         coordinates = self.config["coordinate_system"]
         poses = camera_pose_lookup(
             records,
-            coordinates["handedness_reflection_axis"],
             coordinates["orientation_source"],
             coordinates["T_tool_from_camera_opencv_mm"],
         )
         self.assertEqual(len(poses), sum(len(items) for items in records.values()))
         determinants = [np.linalg.det(pose[:3, :3]) for pose in poses.values()]
         np.testing.assert_allclose(determinants, 1.0, atol=1e-3)
+        first = records[episodes[0]][0]
+        np.testing.assert_allclose(
+            poses[(first.episode_index, first.frame_index)][:3, :3],
+            first.ndi_from_tool[:3, :3],
+        )
+
+    def test_recorded_advance_direction_is_local_positive_z(self) -> None:
+        records = read_episode_set(
+            self.config["dataset_dir"], self.config["episodes"]
+        )
+        coordinates = self.config["coordinate_system"]
+        poses = camera_pose_lookup(
+            records,
+            coordinates["orientation_source"],
+            coordinates["T_tool_from_camera_opencv_mm"],
+        )
+        local_displacements = []
+        lag = 20
+        for episode_records in records.values():
+            rotations = np.asarray(
+                [
+                    poses[(record.episode_index, record.frame_index)][:3, :3]
+                    for record in episode_records
+                ]
+            )
+            translations = np.asarray(
+                [record.ndi_from_tool[:3, 3] for record in episode_records]
+            )
+            world_displacements = translations[lag:] - translations[:-lag]
+            local_displacements.append(
+                np.einsum(
+                    "nij,nj->ni",
+                    rotations[:-lag].transpose(0, 2, 1),
+                    world_displacements,
+                )
+            )
+        displacement = np.vstack(local_displacements)
+        rms = np.sqrt(np.mean(displacement**2, axis=0))
+        self.assertGreater(rms[2], 2.0 * max(rms[0], rms[1]))
+        self.assertGreater(float(np.median(displacement[:, 2])), 0.0)
 
 
 if __name__ == "__main__":

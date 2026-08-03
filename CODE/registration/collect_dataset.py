@@ -60,6 +60,10 @@ def _load_shared_registration(config: dict[str, Any]) -> tuple[Path, np.ndarray]
         result_extrinsic, expected_extrinsic, atol=1e-9
     ):
         raise ValueError(f"Fine registration camera extrinsic is stale: {path}")
+    if payload.get("image_processing", {}).get(
+        "render_pixel_transform"
+    ) != config["render"]["pixel_transform"]:
+        raise ValueError(f"Fine registration render transform is stale: {path}")
     return path, load_matrix(payload, "T_model_from_ndi_final_mm")
 
 
@@ -135,7 +139,6 @@ def collect_dataset(
     records_by_episode = read_episode_set(source_dataset_dir, all_episodes)
     camera_poses = camera_pose_lookup(
         records_by_episode,
-        coordinates["handedness_reflection_axis"],
         coordinates["orientation_source"],
         coordinates["T_tool_from_camera_opencv_mm"],
     )
@@ -156,6 +159,7 @@ def collect_dataset(
         calibration,
         near_mm=config["render"]["near_mm"],
         far_mm=config["render"]["far_mm"],
+        pixel_transform=config["render"]["pixel_transform"],
     ) as renderer:
         for case_name, splits in collection["cases"].items():
             for split_name, configured_episodes in splits.items():

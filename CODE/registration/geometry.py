@@ -60,24 +60,6 @@ def transform_points(transform: np.ndarray, points: np.ndarray) -> np.ndarray:
     return (transform[:3, :3] @ points.T).T + transform[:3, 3]
 
 
-def convert_ndi_pose_handedness(
-    ndi_from_tool: np.ndarray, reflection_axis: str
-) -> np.ndarray:
-    """Convert NDI rotation handedness while preserving calibrated positions."""
-    ndi_from_tool = validate_rigid_transform(ndi_from_tool, "T_ndi_from_tool")
-    axis_indices = {"x": 0, "y": 1, "z": 2}
-    try:
-        axis_index = axis_indices[reflection_axis.lower()]
-    except (AttributeError, KeyError) as error:
-        raise ValueError("reflection_axis must be one of: x, y, z") from error
-
-    reflection = np.eye(3, dtype=np.float64)
-    reflection[axis_index, axis_index] = -1.0
-    converted = ndi_from_tool.copy()
-    converted[:3, :3] = reflection @ ndi_from_tool[:3, :3] @ reflection
-    return validate_rigid_transform(converted, "T_ndi_from_tool_opencv_handedness")
-
-
 def model_from_camera_pose(
     model_from_ndi: np.ndarray,
     ndi_from_camera: np.ndarray,

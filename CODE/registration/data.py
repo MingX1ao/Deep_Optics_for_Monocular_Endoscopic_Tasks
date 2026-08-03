@@ -9,7 +9,7 @@ import cv2
 import numpy as np
 from scipy.io import loadmat
 
-from .geometry import convert_ndi_pose_handedness, validate_rigid_transform
+from .geometry import validate_rigid_transform
 
 
 @dataclass(frozen=True)
@@ -130,11 +130,10 @@ def read_episode_set(
 
 def camera_pose_lookup(
     records_by_episode: dict[int, list[FrameRecord]],
-    reflection_axis: str,
     orientation_source: str,
     tool_from_camera_opencv_mm: np.ndarray,
 ) -> dict[tuple[int, int], np.ndarray]:
-    if orientation_source != "handedness_corrected_ndi_with_tool_from_camera":
+    if orientation_source != "raw_ndi_with_tool_from_camera":
         raise ValueError(f"Unsupported orientation_source: {orientation_source!r}")
     tool_from_camera = validate_rigid_transform(
         np.asarray(tool_from_camera_opencv_mm, dtype=np.float64),
@@ -142,8 +141,7 @@ def camera_pose_lookup(
     )
     return {
         (episode, record.frame_index): validate_rigid_transform(
-            convert_ndi_pose_handedness(record.ndi_from_tool, reflection_axis)
-            @ tool_from_camera,
+            record.ndi_from_tool @ tool_from_camera,
             "T_ndi_from_camera_opencv_mm",
         )
         for episode, records in records_by_episode.items()
