@@ -12,7 +12,7 @@ from .geometry import matrix_to_list, validate_rigid_transform
 
 MATRIX_CONVENTION = (
     "T_model_from_camera_i = T_model_from_ndi @ "
-    "T_ndi_from_tool_i @ T_tool_from_camera_opencv"
+    "T_ndi_from_tool_zero_twist_i @ T_tool_from_camera_opencv"
 )
 
 

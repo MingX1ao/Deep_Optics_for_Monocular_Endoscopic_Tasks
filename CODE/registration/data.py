@@ -133,17 +133,86 @@ def camera_pose_lookup(
     orientation_source: str,
     tool_from_camera_opencv_mm: np.ndarray,
 ) -> dict[tuple[int, int], np.ndarray]:
-    if orientation_source != "raw_ndi_with_tool_from_camera":
+    if orientation_source != "ndi_z_rotation_minimizing_with_tool_from_camera":
         raise ValueError(f"Unsupported orientation_source: {orientation_source!r}")
     tool_from_camera = validate_rigid_transform(
         np.asarray(tool_from_camera_opencv_mm, dtype=np.float64),
         "T_tool_from_camera_opencv_mm",
     )
-    return {
-        (episode, record.frame_index): validate_rigid_transform(
-            record.ndi_from_tool @ tool_from_camera,
-            "T_ndi_from_camera_opencv_mm",
-        )
-        for episode, records in records_by_episode.items()
-        for record in records
-    }
+    poses: dict[tuple[int, int], np.ndarray] = {}
+    for episode, records in records_by_episode.items():
+        for record, ndi_from_tool in zip(
+            records, rotation_minimizing_tool_poses(records), strict=True
+        ):
+            poses[(episode, record.frame_index)] = validate_rigid_transform(
+                ndi_from_tool @ tool_from_camera,
+                "T_ndi_from_camera_opencv_mm",
+            )
+    return poses
+
+
+def rotation_minimizing_tool_poses(records: list[FrameRecord]) -> list[np.ndarray]:
+    """Reconstruct zero-twist tool poses from the observable NDI +Z directions."""
+    if not records:
+        return []
+
+    directions = np.asarray(
+        [record.ndi_from_tool[:3, 2] for record in records], dtype=np.float64
+    )
+    norms = np.linalg.norm(directions, axis=1)
+    if np.any(norms < 1e-8):
+        raise ValueError("NDI pose contains an invalid local +Z direction")
+    directions /= norms[:, None]
+
+    first_x = records[0].ndi_from_tool[:3, 0].astype(np.float64, copy=True)
+    first_x -= directions[0] * np.dot(directions[0], first_x)
+    first_x_norm = np.linalg.norm(first_x)
+    if first_x_norm < 1e-8:
+        raise ValueError("First NDI pose cannot anchor the rotation-minimizing frame")
+    x_axis = first_x / first_x_norm
+
+    poses: list[np.ndarray] = []
+    previous_z = directions[0]
+    for index, (record, z_axis) in enumerate(zip(records, directions, strict=True)):
+        if index > 0:
+            transport = _shortest_arc_rotation(previous_z, z_axis, x_axis)
+            x_axis = transport @ x_axis
+            x_axis -= z_axis * np.dot(z_axis, x_axis)
+            x_norm = np.linalg.norm(x_axis)
+            if x_norm < 1e-8:
+                raise ValueError("Rotation-minimizing frame became degenerate")
+            x_axis /= x_norm
+
+        y_axis = np.cross(z_axis, x_axis)
+        y_axis /= np.linalg.norm(y_axis)
+        rotation = np.column_stack((x_axis, y_axis, z_axis))
+        pose = np.eye(4, dtype=np.float64)
+        pose[:3, :3] = rotation
+        pose[:3, 3] = record.ndi_from_tool[:3, 3]
+        poses.append(validate_rigid_transform(pose, "zero-twist T_ndi_from_tool"))
+        previous_z = z_axis
+    return poses
+
+
+def _shortest_arc_rotation(
+    source: np.ndarray, target: np.ndarray, fallback_axis: np.ndarray
+) -> np.ndarray:
+    cross = np.cross(source, target)
+    cosine = float(np.clip(np.dot(source, target), -1.0, 1.0))
+    sine = float(np.linalg.norm(cross))
+    if sine < 1e-12:
+        if cosine > 0.0:
+            return np.eye(3, dtype=np.float64)
+        axis = fallback_axis - source * np.dot(source, fallback_axis)
+        axis /= np.linalg.norm(axis)
+        return 2.0 * np.outer(axis, axis) - np.eye(3, dtype=np.float64)
+
+    skew = np.array(
+        [
+            [0.0, -cross[2], cross[1]],
+            [cross[2], 0.0, -cross[0]],
+            [-cross[1], cross[0], 0.0],
+        ],
+        dtype=np.float64,
+    )
+    return np.eye(3, dtype=np.float64) + skew + skew @ skew / (1.0 + cosine)

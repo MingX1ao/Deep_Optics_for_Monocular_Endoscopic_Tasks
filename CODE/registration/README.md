@@ -9,16 +9,22 @@ this convention:
 
 ```text
 T_model_from_camera_i = T_model_from_ndi
-                      @ T_ndi_from_tool_i
+                      @ T_ndi_from_tool_zero_twist_i
                       @ T_tool_from_camera_opencv
 ```
 
-The CSV NDI rotation is used unchanged and `T_tool_from_camera_opencv` has an
-identity rotation, so no axis symmetry is applied. The measured difference
-between the real camera image and the Open3D view is a 180-degree image-plane
-rotation. The renderer compensates it with `pixel_transform: rotate_180`; this
-is not a reflection. The tool-to-camera translation is the
-camera origin expressed in the tool frame: `[-1.245, -2.400, 0.529] mm`.
+The Aurora sensor is 5-DOF: its position and local `+Z` direction are observable,
+but rotation about `+Z` is not. For each episode, the first raw NDI `+X` axis
+anchors the image-plane orientation. Later frames use a rotation-minimizing
+(Bishop) frame that parallel-transports `+X` while preserving every measured
+`+Z` direction. This enforces the mechanical zero-twist constraint without
+zeroing a world-frame Euler angle. `T_tool_from_camera_opencv` has an identity
+rotation. Its translation is the camera origin expressed in the reconstructed
+tool frame: `[-1.245, -2.400, 0.529] mm`.
+
+The measured fixed difference between the real camera image and the Open3D view
+is a 180-degree image-plane rotation. The renderer compensates it with
+`pixel_transform: rotate_180`; this is not a reflection.
 Fine results record the pixel transform, and incompatible results are rejected
 before visualization or dataset collection.
 
@@ -26,8 +32,10 @@ The initial calibration, manual correction, and fine correction are shared by
 all configured episodes. Fine registration optimizes one matrix using keyframes
 from every episode listed in `config.json` and writes one result.
 
-NDI rotations and translations are consumed exactly as recorded. The calibrated
-tool-to-camera translation is composed afterward to obtain the camera center.
+NDI translations and local `+Z` directions are consumed as recorded. The
+unobservable raw NDI roll is discarded. The calibrated tool-to-camera
+translation is composed afterward using the reconstructed zero-twist frame to
+obtain the camera center.
 For the 180-degree output rotation, Open3D receives the compensated principal
 point `(width - 1 - cx, height - 1 - cy)` before the rendered depth buffer is
 rotated. The final output therefore retains the calibrated camera principal
@@ -75,8 +83,9 @@ python -m registration.fine_registration --local-files-only
 python -m registration.visualize_registration
 ```
 
-Manual and fine results created with the former `+Y` optical-axis or reflected
-NDI convention are rejected as stale. They must not be reused or resumed.
+Manual and fine results created with raw 5-DOF NDI rotations, the former `+Y`
+optical axis, or the reflected NDI convention are rejected as stale. They must
+not be reused or resumed.
 
 After registration is complete, collect paired undistorted RGB images and
 rendered metric depth maps:

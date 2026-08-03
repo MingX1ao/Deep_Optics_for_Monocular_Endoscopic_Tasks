@@ -13,13 +13,14 @@ from registration.data import (
     camera_pose_lookup,
     load_camera_calibration,
     read_episode_set,
+    rotation_minimizing_tool_poses,
 )
 from registration.geometry import (
     correction_parameters,
     correction_matrix,
     load_initial_model_from_ndi,
 )
-from registration.results import load_matrix, read_json
+from registration.results import MATRIX_CONVENTION, load_matrix, read_json
 from registration.renderer import rotate_180_principal_point, rotate_image_180
 
 
@@ -119,7 +120,7 @@ class RegistrationContractTests(unittest.TestCase):
             collection["source_dataset_dir"].name, "0721_test"
         )
 
-    def test_manual_registration_matches_configured_initial(self) -> None:
+    def test_existing_manual_registration_is_stale(self) -> None:
         manual = read_json(self.config["manual_registration_seed_path"])
         initial, _ = load_initial_model_from_ndi(
             self.config["initial_registration_path"]
@@ -127,9 +128,9 @@ class RegistrationContractTests(unittest.TestCase):
         np.testing.assert_allclose(
             load_matrix(manual, "T_model_from_ndi_initial_mm"), initial, atol=1e-6
         )
-        self.assertIn("T_model_from_camera_i", manual["matrix_convention"])
+        self.assertNotEqual(manual["matrix_convention"], MATRIX_CONVENTION)
 
-    def test_camera_poses_use_raw_ndi_rotation(self) -> None:
+    def test_camera_poses_preserve_ndi_z_and_remove_local_roll(self) -> None:
         episodes = self.config["episodes"]
         records = read_episode_set(self.config["dataset_dir"], episodes)
         coordinates = self.config["coordinate_system"]
@@ -141,11 +142,25 @@ class RegistrationContractTests(unittest.TestCase):
         self.assertEqual(len(poses), sum(len(items) for items in records.values()))
         determinants = [np.linalg.det(pose[:3, :3]) for pose in poses.values()]
         np.testing.assert_allclose(determinants, 1.0, atol=1e-3)
-        first = records[episodes[0]][0]
-        np.testing.assert_allclose(
-            poses[(first.episode_index, first.frame_index)][:3, :3],
-            first.ndi_from_tool[:3, :3],
-        )
+        for episode_records in records.values():
+            reconstructed = rotation_minimizing_tool_poses(episode_records)
+            raw_z = np.asarray(
+                [record.ndi_from_tool[:3, 2] for record in episode_records]
+            )
+            raw_z /= np.linalg.norm(raw_z, axis=1, keepdims=True)
+            reconstructed_rotations = np.asarray(
+                [pose[:3, :3] for pose in reconstructed]
+            )
+            np.testing.assert_allclose(
+                reconstructed_rotations[:, :, 2], raw_z, atol=1e-10
+            )
+            relative = np.einsum(
+                "nij,njk->nik",
+                reconstructed_rotations[:-1].transpose(0, 2, 1),
+                reconstructed_rotations[1:],
+            )
+            local_z_rotation = relative[:, 1, 0] - relative[:, 0, 1]
+            np.testing.assert_allclose(local_z_rotation, 0.0, atol=1e-10)
 
     def test_recorded_advance_direction_is_local_positive_z(self) -> None:
         records = read_episode_set(

@@ -7,7 +7,7 @@
   "output_dir": "outputs/registration/0721_test",
   "coordinate_system": {
     "translation_conversion": "unchanged",
-    "orientation_source": "raw_ndi_with_tool_from_camera",
+    "orientation_source": "ndi_z_rotation_minimizing_with_tool_from_camera",
     "T_tool_from_camera_opencv_mm": [
       [1.0, 0.0, 0.0, -1.245],
       [0.0, 1.0, 0.0, -2.4],

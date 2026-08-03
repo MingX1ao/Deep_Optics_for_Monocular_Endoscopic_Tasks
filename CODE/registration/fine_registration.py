@@ -393,7 +393,10 @@ def _write_registration_result(
         "translation_unit": "millimeter",
         "scale_optimized": False,
         "coordinate_system": {
-            "rotation_conversion": "unchanged",
+            "rotation_conversion": (
+                "NDI local +Z direction with a per-episode rotation-minimizing "
+                "frame anchored by the first raw NDI X axis"
+            ),
             "translation_conversion": "unchanged",
             "orientation_source": config["coordinate_system"]["orientation_source"],
             "T_tool_from_camera_opencv_mm": config["coordinate_system"][
