@@ -122,6 +122,7 @@ PYTHONPATH=CODE python CODE/scripts/compare_cmos_images.py --checkpoint outputs/
 PYTHONPATH=CODE python CODE/tools/optics/check_sampling.py --config CODE/configs/end2end.yaml
 PYTHONPATH=CODE python CODE/tools/optics/visualize_optics.py --config CODE/configs/end2end.yaml --output outputs/optics --run-id <run_id> --device cuda
 PYTHONPATH=CODE python CODE/tools/optics/visualize_optics.py --checkpoint outputs/phase_pretrain/<run_id> --output outputs/optics --device cuda
+PYTHONPATH=CODE python CODE/tools/optics/visualize_optics.py --checkpoint outputs/end2end/20260609_165217/best.pt --output outputs/optics --depths-m 0.022 0.032 0.047 0.068 0.100 --device cuda:0
 PYTHONPATH=CODE python CODE/tools/optics/export_lithography_bmp.py --checkpoint outputs/phase_pretrain/<run_id> --output outputs/lithography --unit-size-um 0.2535 --resample-mode nearest --normalize-range original
 PYTHONPATH=CODE python CODE/tools/optics/export_phase_plate_stl.py --run-id <run_id> --output outputs/stl --base-thickness-um 0.6 --stl-unit um --crop-size <optional_size>
 ```

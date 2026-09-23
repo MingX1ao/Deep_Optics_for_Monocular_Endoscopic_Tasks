@@ -1,4 +1,5 @@
 import argparse
+import copy
 from datetime import datetime
 from pathlib import Path
 
@@ -18,9 +19,27 @@ def main() -> None:
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--run-id", help="Optional output directory name under --output.")
     parser.add_argument("--device", default="cpu")
+    parser.add_argument(
+        "--depths-m",
+        nargs="+",
+        type=float,
+        help="PSF depths in meters. Overrides optics.depth_bins_m from the config.",
+    )
+    parser.add_argument("--psf-crop-radius", type=int, default=50, help="Half-width of the displayed PSF crop.")
+    parser.add_argument("--surface-stride", type=int, default=1, help="Pixel stride used to render the 3D surface.")
+    parser.add_argument("--z-scale", type=float, default=5.0e6, help="Visual Z-axis scale for the 3D height map.")
+    parser.add_argument("--show-3d", action="store_true", help="Open the interactive PyVista window after saving it.")
     args = parser.parse_args()
 
-    config = load_config_for_checkpoint(args.config, args.checkpoint)
+    config = copy.deepcopy(load_config_for_checkpoint(args.config, args.checkpoint))
+    if args.depths_m is not None:
+        if any(depth <= 0 for depth in args.depths_m):
+            parser.error("--depths-m values must all be positive")
+        config["optics"]["depth_bins_m"] = args.depths_m
+    if args.psf_crop_radius <= 0:
+        parser.error("--psf-crop-radius must be positive")
+    if args.surface_stride <= 0:
+        parser.error("--surface-stride must be positive")
     device = torch.device(args.device)
     optical = build_optical_system(config).to(device)
     if args.checkpoint is not None:
@@ -35,14 +54,28 @@ def main() -> None:
         psfs, _ = optical.compute_psf_and_reg(device)
 
     save_height_map(height_map, output_dir / "phase_plate_height.png")
+    save_height_surface(
+        height_map,
+        output_dir / "phase_plate_height_3d.png",
+        args.surface_stride,
+        args.z_scale,
+        args.show_3d,
+    )
     save_phase_map(
         height_map,
         optical.wavelengths,
         optical.phase_plate_refractive_indices,
         output_dir / "phase_plate_phase.png",
     )
-    save_psf_grid(psfs.detach().cpu(), output_dir / "psf_grid.png")
-    save_otf_grid(psfs.detach().cpu(), output_dir / "otf_grid.png")
+    save_psf_grid(
+        psfs.detach().cpu(),
+        optical.depth_bins_m,
+        optical.wavelengths,
+        output_dir / "psf_grid.png",
+        args.psf_crop_radius,
+    )
+    save_otf_grid(psfs.detach().cpu(), optical.depth_bins_m, optical.wavelengths, output_dir / "otf_grid.png")
+    print(f"Saved optical visualizations to {output_dir}")
 
 
 def infer_run_id(checkpoint: Path | None) -> str:
@@ -89,6 +122,45 @@ def save_height_map(height_map: np.ndarray, output: Path) -> None:
     plt.close(fig)
 
 
+def save_height_surface(
+    height_map: np.ndarray,
+    output: Path,
+    stride: int,
+    z_scale: float,
+    show: bool,
+) -> None:
+    try:
+        import pyvista as pv
+    except ImportError as exc:
+        raise ImportError("PyVista is required for the 3D height map. Install it with `pip install pyvista`.") from exc
+
+    sampled = height_map[::stride, ::stride]
+    height, width = sampled.shape
+    plane = pv.Plane(
+        center=(width * stride / 2, height * stride / 2, 0),
+        i_size=width * stride,
+        j_size=height * stride,
+        i_resolution=width - 1,
+        j_resolution=height - 1,
+    )
+    plane.point_data["height_m"] = sampled.flatten(order="F")
+    surface = plane.warp_by_scalar("height_m", factor=1)
+
+    plotter = pv.Plotter(off_screen=not show, window_size=(1200, 900))
+    plotter.add_mesh(
+        surface,
+        scalars="height_m",
+        cmap="coolwarm",
+        smooth_shading=True,
+        scalar_bar_args={"title": "Height (meters)"},
+    )
+    plotter.set_scale(zscale=z_scale)
+    plotter.add_axes(xlabel="x (pixels)", ylabel="y (pixels)", zlabel="height (m)")
+    plotter.add_text("Phase Plate Height - 3D Surface", font_size=14, position="upper_edge")
+    plotter.view_isometric()
+    plotter.show(screenshot=str(output), auto_close=True)
+
+
 def save_phase_map(height_map: np.ndarray, wavelengths, refractive_indices, output: Path) -> None:
     wavelengths = np.asarray(wavelengths, dtype=np.float64)
     refractive_indices = np.asarray(refractive_indices, dtype=np.float64)
@@ -111,28 +183,40 @@ def save_phase_map(height_map: np.ndarray, wavelengths, refractive_indices, outp
     plt.close(fig)
 
 
-def save_psf_grid(psfs: torch.Tensor, output: Path) -> None:
+def save_psf_grid(psfs: torch.Tensor, depths_m, wavelengths, output: Path, crop_radius: int) -> None:
     depths, channels, height, width = psfs.shape
     fig, axes = plt.subplots(channels, depths, figsize=(3 * depths, 3 * channels), squeeze=False)
     cy, cx = height // 2, width // 2
-    radius = min(40, cy, cx)
+    radius = min(crop_radius, cy, cx)
     for depth in range(depths):
         for channel in range(channels):
             axes[channel, depth].imshow(psfs[depth, channel, cy - radius : cy + radius, cx - radius : cx + radius], cmap="gray")
-            axes[channel, depth].axis("off")
+            axes[channel, depth].set_xticks([])
+            axes[channel, depth].set_yticks([])
+            if depth == 0:
+                axes[channel, depth].set_ylabel(f"{float(wavelengths[channel]) * 1e9:.0f} nm", fontsize=12)
+            if channel == 0:
+                axes[channel, depth].set_title(f"{float(depths_m[depth]):.3f} m", fontsize=13)
+    fig.suptitle("PSF by Depth and Wavelength", fontsize=16)
     fig.tight_layout()
     fig.savefig(output, dpi=200)
     plt.close(fig)
 
 
-def save_otf_grid(psfs: torch.Tensor, output: Path) -> None:
+def save_otf_grid(psfs: torch.Tensor, depths_m, wavelengths, output: Path) -> None:
     depths, channels, _, _ = psfs.shape
     fig, axes = plt.subplots(channels, depths, figsize=(3 * depths, 3 * channels), squeeze=False)
     for depth in range(depths):
         otf = psf_to_otf(psfs[depth]).abs()
         for channel in range(channels):
             axes[channel, depth].imshow(torch.fft.fftshift(torch.log1p(otf[channel])).numpy(), cmap="magma")
-            axes[channel, depth].axis("off")
+            axes[channel, depth].set_xticks([])
+            axes[channel, depth].set_yticks([])
+            if depth == 0:
+                axes[channel, depth].set_ylabel(f"{float(wavelengths[channel]) * 1e9:.0f} nm", fontsize=12)
+            if channel == 0:
+                axes[channel, depth].set_title(f"{float(depths_m[depth]):.3f} m", fontsize=13)
+    fig.suptitle("Log OTF Magnitude by Depth and Wavelength", fontsize=16)
     fig.tight_layout()
     fig.savefig(output, dpi=200)
     plt.close(fig)
