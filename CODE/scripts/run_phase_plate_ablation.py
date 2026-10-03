@@ -37,10 +37,6 @@ from deepoptics.training.runtime import (  # noqa: E402
 )
 
 
-EXPERIMENTS = (
-    ("with_phase_plate", "group_0000_0001_0007"),
-    ("without_phase_plate", "group_0003_0004_0005"),
-)
 METRIC_NAMES = ("abs_rel", "sq_rel", "rmse", "rmse_log", "a1", "a2", "a3")
 
 
@@ -60,7 +56,14 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--dataset-root",
         type=Path,
-        default=PROJECT_ROOT / "dataset/0719_registered",
+    )
+    parser.add_argument(
+        "--with-phase-plate-case",
+        help="Case directory under --dataset-root for data captured with the phase plate.",
+    )
+    parser.add_argument(
+        "--without-phase-plate-case",
+        help="Case directory under --dataset-root for data captured without the phase plate.",
     )
     parser.add_argument("--train-split", default="train")
     parser.add_argument(
@@ -105,6 +108,13 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
+def experiment_cases(args: argparse.Namespace) -> tuple[tuple[str, str], ...]:
+    return (
+        ("with_phase_plate", args.with_phase_plate_case),
+        ("without_phase_plate", args.without_phase_plate_case),
+    )
+
+
 def main() -> None:
     args = parse_args()
     validate_args(args)
@@ -113,7 +123,7 @@ def main() -> None:
     load_metric_function(args.metrics_script)
     reconstruction_state(args.checkpoint, model_config, torch.device("cpu"))
 
-    for label, case in EXPERIMENTS:
+    for label, case in experiment_cases(args):
         train_set = build_case_dataset(model_config, case, args.train_split)
         test_set = build_case_dataset(model_config, case, args.test_split)
         print(f"{label}: case={case}, train={len(train_set)}, test={len(test_set)}")
@@ -128,7 +138,7 @@ def main() -> None:
     save_experiment_config(run_dir, args, model_config)
 
     jobs = []
-    for index, (label, case) in enumerate(EXPERIMENTS):
+    for index, (label, case) in enumerate(experiment_cases(args)):
         device = args.devices[index % len(args.devices)]
         jobs.append((label, case, device, index))
 
@@ -556,7 +566,7 @@ def save_experiment_config(run_dir: Path, args: argparse.Namespace, config: dict
         "devices": args.devices,
         "train_split": args.train_split,
         "test_split": args.test_split,
-        "experiments": dict(EXPERIMENTS),
+        "experiments": dict(experiment_cases(args)),
         **config,
     }
     with (run_dir / "config.yaml").open("w", encoding="utf-8") as handle:

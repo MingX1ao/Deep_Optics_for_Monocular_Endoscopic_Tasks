@@ -110,6 +110,20 @@ For pure network training, use:
 PYTHONPATH=CODE python CODE/scripts/train.py --config CODE/configs/network.yml
 ```
 
+## Real-Data Phase Plate Ablation
+
+`1002_test` (two GPUs):
+
+```bash
+PYTHONPATH=CODE python CODE/scripts/run_phase_plate_ablation.py \
+  --checkpoint outputs/end2end/20260609_170902/best.pt \
+  --dataset-root dataset/1002_test \
+  --with-phase-plate-case 1002_with_phase_plate \
+  --without-phase-plate-case 1002_without_phase_plate \
+  --train-split trainset --test-split testset \
+  --devices cuda:0 cuda:1
+```
+
 ## Utilities
 
 Current data and optics helpers:
