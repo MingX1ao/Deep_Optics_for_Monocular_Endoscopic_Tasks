@@ -115,13 +115,22 @@ PYTHONPATH=CODE python CODE/scripts/train.py --config CODE/configs/network.yml
 `1002_test` (two GPUs):
 
 ```bash
-PYTHONPATH=CODE python CODE/scripts/run_phase_plate_ablation.py \
+PYTHONPATH=CODE /home/WangJH/miniforge3/envs/deepoptics/bin/python CODE/scripts/run_phase_plate_ablation.py \
   --checkpoint outputs/end2end/20260609_170902/best.pt \
   --dataset-root dataset/1002_test \
   --with-phase-plate-case 1002_with_phase_plate \
   --without-phase-plate-case 1002_without_phase_plate \
   --train-split trainset --test-split testset \
+  --epochs 10 --save-epochs 2 5 10 \
   --devices cuda:0 cuda:1
+```
+
+Export all test PNGs to
+`<run-dir>/visualizations/{with_phase_plate,without_phase_plate}/epoch_{002,005,010}/{rgb,gt_depth,baseline_depth,fine_tuned_depth}/`:
+
+```bash
+/home/WangJH/miniforge3/envs/deepoptics/bin/python CODE/tools/visualization/visualize_phase_plate_ablation.py \
+  --run-dir "outputs/phase_plate_ablation/<run_id>"
 ```
 
 ## Utilities
