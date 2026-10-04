@@ -38,6 +38,7 @@ from deepoptics.training.runtime import (  # noqa: E402
 
 
 METRIC_NAMES = ("abs_rel", "sq_rel", "rmse", "rmse_log", "a1", "a2", "a3")
+METRIC_DEPTH_UNIT = "millimeter"
 
 
 def parse_args() -> argparse.Namespace:
@@ -532,7 +533,15 @@ def evaluate_model(
             mask = valid[index].squeeze(0) & np.isfinite(prediction) & (prediction < 1.0)
             if not np.any(mask):
                 raise RuntimeError(f"No valid evaluation pixels for {sample_id}")
-            metrics = metric_fn(ground_truth, prediction, mask_valid=mask)
+            # The dataset and network use metres internally.  Report depth metrics in
+            # millimetres because this is the unit used by the bronchoscopy data and
+            # makes the RMSE directly interpretable for this experiment.  Keep the
+            # saved prediction arrays in metres for training/visualisation consistency.
+            metrics = metric_fn(
+                ground_truth * 1000.0,
+                prediction * 1000.0,
+                mask_valid=mask,
+            )
             clean_metrics = {name: float(metrics[name]) for name in METRIC_NAMES}
             if not all(math.isfinite(value) for value in clean_metrics.values()):
                 raise RuntimeError(f"Non-finite metric produced for {sample_id}: {clean_metrics}")
@@ -595,6 +604,7 @@ def save_experiment_config(run_dir: Path, args: argparse.Namespace, config: dict
     payload = {
         "checkpoint": str(args.checkpoint.resolve()),
         "metrics_script": str(args.metrics_script.resolve()),
+        "metric_depth_unit": METRIC_DEPTH_UNIT,
         "devices": args.devices,
         "train_split": args.train_split,
         "test_split": args.test_split,

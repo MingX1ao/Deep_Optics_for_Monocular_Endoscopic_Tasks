@@ -129,26 +129,41 @@ class EpochAblationTest(unittest.TestCase):
 
     def test_png_layout_colors_and_sample_ids(self):
         cmap = visualization.matplotlib.colormaps["magma"]
+        samples_by_arm = {
+            label: visualization.collect_epoch_samples(
+                self.run_dir, self.dataset, self.experiment_config, label,
+            )
+            for label in visualization.ARM_NAMES
+        }
+        vmin, vmax, _ = visualization.color_range(samples_by_arm, 0.001, 0.2, None, None)
         for label in self.cases:
             output = self.run_dir / "visualizations" / label
-            self.assertEqual({path.name for path in output.iterdir()}, {"epoch_002", "epoch_005", "epoch_010"})
+            self.assertEqual(
+                {path.name for path in output.iterdir()},
+                {"baseline", "rgb", "gt_depth", "fine_tuned"},
+            )
+            for kind in ("baseline", "rgb", "gt_depth"):
+                self.assertEqual(
+                    {path.name for path in (output / kind).iterdir()},
+                    {f"{stem}.png" for stem in self.stems},
+                )
+                with Image.open(output / kind / f"{self.stems[0]}.png") as image:
+                    self.assertEqual(image.size, (20, 18))
             for epoch in (2, 5, 10):
-                folder = output / f"epoch_{epoch:03d}"
-                self.assertEqual({path.name for path in folder.iterdir()}, set(visualization.IMAGE_KINDS))
-                for kind in visualization.IMAGE_KINDS:
-                    self.assertEqual({path.name for path in (folder / kind).iterdir()}, {f"{stem}.png" for stem in self.stems})
-                    with Image.open(folder / kind / f"{self.stems[0]}.png") as image:
-                        self.assertEqual(image.size, (20, 18))
-                rgb = np.asarray(Image.open(folder / "rgb" / f"{self.stems[0]}.png"))
+                folder = output / "fine_tuned" / f"epoch_{epoch:03d}"
+                self.assertEqual({path.name for path in folder.iterdir()}, {f"{stem}.png" for stem in self.stems})
+                with Image.open(folder / f"{self.stems[0]}.png") as image:
+                    self.assertEqual(image.size, (20, 18))
+                rgb = np.asarray(Image.open(output / "rgb" / f"{self.stems[0]}.png"))
                 self.assertTrue(np.all(rgb == (25, 70, 100)))
-                gt = np.asarray(Image.open(folder / "gt_depth" / f"{self.stems[0]}.png"))
-                np.testing.assert_array_equal(gt[1, 1], cmap(0.2, bytes=True)[:3])
-                for kind in ("gt_depth", "baseline_depth", "fine_tuned_depth"):
-                    image = np.asarray(Image.open(folder / kind / f"{self.stems[0]}.png"))
-                    self.assertTrue(np.all(image[0, :3] == 0))
+                gt = np.asarray(Image.open(output / "gt_depth" / f"{self.stems[0]}.png"))
+                np.testing.assert_array_equal(gt[1, 1], cmap(1.0, bytes=True)[:3])
+                for kind in ("gt_depth", "baseline"):
+                    image = np.asarray(Image.open(output / kind / f"{self.stems[0]}.png"))
+                    np.testing.assert_array_equal(image[0, :3], np.broadcast_to(cmap(0.0, bytes=True)[:3], (3, 3)))
                 depth = np.load(self.run_dir / label / f"epoch_{epoch:03d}_predictions" / f"{self.stems[0]}_predicted_depth.npy")
-                expected = visualization.depth_image(depth, np.isfinite(depth), cmap, 0, 0.2)
-                fine_tuned = np.asarray(Image.open(folder / "fine_tuned_depth" / f"{self.stems[0]}.png"))
+                expected = visualization.depth_image(depth, np.isfinite(depth), cmap, vmin, vmax)
+                fine_tuned = np.asarray(Image.open(folder / f"{self.stems[0]}.png"))
                 np.testing.assert_array_equal(fine_tuned[1, 1], np.asarray(expected)[1, 1])
 
     def test_epoch_metrics_and_deltas(self):

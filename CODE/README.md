@@ -126,7 +126,7 @@ PYTHONPATH=CODE /home/WangJH/miniforge3/envs/deepoptics/bin/python CODE/scripts/
 ```
 
 Export all test PNGs to
-`<run-dir>/visualizations/{with_phase_plate,without_phase_plate}/epoch_{002,005,010}/{rgb,gt_depth,baseline_depth,fine_tuned_depth}/`:
+`<run-dir>/visualizations/{with_phase_plate,without_phase_plate}/{baseline,rgb,gt_depth,fine_tuned/epoch_{002,005,010}}/`:
 
 ```bash
 /home/WangJH/miniforge3/envs/deepoptics/bin/python CODE/tools/visualization/visualize_phase_plate_ablation.py \

@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import csv
 from dataclasses import dataclass
+import math
 from pathlib import Path
 
 import matplotlib
@@ -17,7 +18,7 @@ import yaml
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 ARM_NAMES = ("with_phase_plate", "without_phase_plate")
-IMAGE_KINDS = ("rgb", "gt_depth", "baseline_depth", "fine_tuned_depth")
+COMMON_IMAGE_KINDS = ("baseline", "rgb", "gt_depth")
 
 
 @dataclass(frozen=True)
@@ -35,8 +36,16 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--output", type=Path, help="Output root; defaults to <run-dir>/visualizations.")
     parser.add_argument("--dataset-root", type=Path, help="Override the dataset root saved in config.yaml.")
     parser.add_argument("--cmap", default="magma", help="Matplotlib colormap shared by all depth PNGs.")
-    parser.add_argument("--vmin-m", type=float, default=0.0, help="Shared depth color range minimum in meters.")
-    parser.add_argument("--vmax-m", type=float, help="Shared depth color range maximum; defaults to data.max_valid_depth_m.")
+    parser.add_argument(
+        "--vmin-m",
+        type=float,
+        help="Override the automatic shared color range minimum (the 1st depth percentile, in metres).",
+    )
+    parser.add_argument(
+        "--vmax-m",
+        type=float,
+        help="Override the automatic shared color range maximum (the 99th depth percentile, in metres).",
+    )
     return parser.parse_args()
 
 
@@ -122,27 +131,134 @@ def load_depth(path: Path) -> np.ndarray:
 def depth_image(depth: np.ndarray, valid_gt: np.ndarray, cmap, vmin: float, vmax: float) -> Image.Image:
     valid = valid_gt & np.isfinite(depth) & (depth > 0)
     # One fixed scale across both arms and all samples; no per-image normalization.
-    normalized = (np.where(valid, depth, vmin) - vmin) / (vmax - vmin)
+    # Fill invalid pixels with the low-end color so missing-depth masks do not become
+    # black holes in the exported figures.
+    safe_depth = np.where(valid, depth, vmin)
+    normalized = (safe_depth - vmin) / (vmax - vmin)
     colors = cmap(np.clip(normalized, 0.0, 1.0), bytes=True)[..., :3].copy()
-    colors[~valid] = 0
     return Image.fromarray(colors)
 
 
-def export_sample(sample: Sample, output: Path, scale: float, max_valid: float, cmap, vmin: float, vmax: float) -> None:
+def load_sample_depths(sample: Sample, scale: float, max_valid: float) -> tuple[np.ndarray, np.ndarray, np.ndarray, Image.Image, np.ndarray]:
     gt = load_depth(sample.gt) * scale
     baseline = load_depth(sample.baseline)  # Saved predictions are already in meters.
-    fine_tuned = load_depth(sample.fine_tuned)
     with Image.open(sample.rgb) as source:
         rgb = source.convert("RGB")
+    fine_tuned = load_depth(sample.fine_tuned)
     expected_shape = (rgb.height, rgb.width)
     for name, depth in (("GT", gt), ("baseline", baseline), ("fine-tuned", fine_tuned)):
         if depth.shape != expected_shape:
             raise ValueError(f"{sample.stem}: {name} shape {depth.shape} differs from RGB {expected_shape}")
     valid_gt = np.isfinite(gt) & (gt > 0) & (gt < max_valid)
+    return gt, baseline, fine_tuned, rgb, valid_gt
+
+
+def export_common_sample(
+    sample: Sample,
+    output: Path,
+    scale: float,
+    max_valid: float,
+    cmap,
+    vmin: float,
+    vmax: float,
+) -> None:
+    gt, baseline, _, rgb, valid_gt = load_sample_depths(sample, scale, max_valid)
     filename = f"{sample.stem}.png"
     rgb.save(output / "rgb" / filename)
-    for kind, depth in (("gt_depth", gt), ("baseline_depth", baseline), ("fine_tuned_depth", fine_tuned)):
-        depth_image(depth, valid_gt, cmap, vmin, vmax).save(output / kind / filename)
+    depth_image(gt, valid_gt, cmap, vmin, vmax).save(output / "gt_depth" / filename)
+    depth_image(baseline, valid_gt, cmap, vmin, vmax).save(output / "baseline" / filename)
+
+
+def export_fine_tuned_sample(
+    sample: Sample,
+    output: Path,
+    scale: float,
+    max_valid: float,
+    cmap,
+    vmin: float,
+    vmax: float,
+) -> None:
+    _, _, fine_tuned, _, valid_gt = load_sample_depths(sample, scale, max_valid)
+    depth_image(fine_tuned, valid_gt, cmap, vmin, vmax).save(output / f"{sample.stem}.png")
+
+
+def iter_depth_values(
+    samples_by_arm: dict[str, dict[int, list[Sample]]], scale: float, max_valid: float,
+):
+    """Yield valid depth pixels without retaining all test images in memory."""
+    for epoch_samples in samples_by_arm.values():
+        for samples in epoch_samples.values():
+            for sample in samples:
+                gt = load_depth(sample.gt) * scale
+                valid_gt = np.isfinite(gt) & (gt > 0) & (gt < max_valid)
+                for depth in (gt, load_depth(sample.baseline), load_depth(sample.fine_tuned)):
+                    valid = valid_gt & np.isfinite(depth) & (depth > 0)
+                    if np.any(valid):
+                        yield depth[valid]
+
+
+def color_range(
+    samples_by_arm: dict[str, dict[int, list[Sample]]],
+    scale: float,
+    max_valid: float,
+    vmin_override: float | None,
+    vmax_override: float | None,
+) -> tuple[float, float, tuple[float, float]]:
+    """Return one colour range shared by every arm, epoch, and exported image."""
+    # Exact percentile calculation is inexpensive for small runs.  For a full
+    # test set, use a streaming histogram so loading all epochs does not require
+    # hundreds of megabytes of temporary RAM.
+    exact_limit = 20_000_000
+    chunks = []
+    total = 0
+    minimum = math.inf
+    maximum = -math.inf
+    for chunk in iter_depth_values(samples_by_arm, scale, max_valid):
+        total += chunk.size
+        minimum = min(minimum, float(chunk.min()))
+        maximum = max(maximum, float(chunk.max()))
+        if total <= exact_limit:
+            chunks.append(chunk)
+    if total == 0:
+        raise ValueError("No valid depth values found for automatic colour percentiles")
+    if total <= exact_limit:
+        all_values = np.concatenate(chunks)
+        percentiles = tuple(float(value) for value in np.percentile(all_values, (1, 99)))
+    elif minimum == maximum:
+        percentiles = (minimum, maximum)
+    else:
+        bins = 65_536
+        counts = np.zeros(bins, dtype=np.int64)
+        for chunk in iter_depth_values(samples_by_arm, scale, max_valid):
+            counts += np.histogram(chunk, bins=bins, range=(minimum, maximum))[0]
+        edges = np.linspace(minimum, maximum, bins + 1)
+        cumulative = np.cumsum(counts)
+
+        def histogram_percentile(percentile: float) -> float:
+            target = percentile / 100.0 * (total - 1)
+            index = int(np.searchsorted(cumulative, target, side="right"))
+            index = min(index, bins - 1)
+            previous = int(cumulative[index - 1]) if index else 0
+            count = int(counts[index])
+            if count == 0:
+                return float(edges[index])
+            fraction = (target - previous) / count
+            return float(edges[index] + fraction * (edges[index + 1] - edges[index]))
+
+        percentiles = (histogram_percentile(1), histogram_percentile(99))
+    vmin = percentiles[0] if vmin_override is None else float(vmin_override)
+    vmax = percentiles[1] if vmax_override is None else float(vmax_override)
+    if not all(np.isfinite(value) for value in (*percentiles, vmin, vmax)):
+        raise ValueError("Depth colour range must be finite")
+    if vmax <= vmin:
+        if vmin_override is not None or vmax_override is not None:
+            raise ValueError("--vmax-m must exceed --vmin-m")
+        # A constant-depth test set has identical percentiles.  Give it a tiny
+        # useful interval while retaining the percentile value as its centre.
+        centre = (vmin + vmax) / 2.0
+        delta = max(abs(centre) * 1.0e-6, 1.0e-6)
+        vmin, vmax = centre - delta, centre + delta
+    return vmin, vmax, percentiles
 
 
 def main() -> None:
@@ -162,24 +278,38 @@ def main() -> None:
 
     max_valid = float(data["max_valid_depth_m"])
     scale = float(data.get("depth_unit_scale", 1.0))
-    vmax = args.vmax_m if args.vmax_m is not None else max_valid
-    if not all(np.isfinite(value) for value in (args.vmin_m, vmax, scale, max_valid)):
-        raise ValueError("Depth scale, valid depth limit, and color range must be finite")
-    if scale <= 0 or max_valid <= 0 or vmax <= args.vmin_m:
-        raise ValueError("Depth scale and valid depth limit must be positive; --vmax-m must exceed --vmin-m")
+    if not all(np.isfinite(value) for value in (scale, max_valid)):
+        raise ValueError("Depth scale and valid depth limit must be finite")
+    if args.vmin_m is not None and not np.isfinite(args.vmin_m):
+        raise ValueError("--vmin-m must be finite")
+    if args.vmax_m is not None and not np.isfinite(args.vmax_m):
+        raise ValueError("--vmax-m must be finite")
+    if scale <= 0 or max_valid <= 0:
+        raise ValueError("Depth scale and valid depth limit must be positive")
     cmap = matplotlib.colormaps[args.cmap]
     samples_by_arm = {label: collect_epoch_samples(run_dir, dataset_root, config, label) for label in ARM_NAMES}
+    vmin, vmax, percentiles = color_range(samples_by_arm, scale, max_valid, args.vmin_m, args.vmax_m)
     output = args.output.resolve() if args.output is not None else run_dir / "visualizations"
 
-    print(f"Depth colors: {args.cmap}, {args.vmin_m:g}–{vmax:g} m; invalid GT pixels are black in all depth PNGs.")
+    print(
+        f"Depth colors: {args.cmap}, {vmin:g}–{vmax:g} m "
+        f"(global 1st–99th percentiles: {percentiles[0]:g}–{percentiles[1]:g} m); "
+        "invalid pixels use the low-end colour."
+    )
     for label, epoch_samples in samples_by_arm.items():
+        common_output = output / label
+        for kind in COMMON_IMAGE_KINDS:
+            (common_output / kind).mkdir(parents=True, exist_ok=True)
+        reference_samples = next(iter(epoch_samples.values()))
+        for sample in tqdm(reference_samples, desc=f"{label} common", unit="sample"):
+            export_common_sample(sample, common_output, scale, max_valid, cmap, vmin, vmax)
+        print(f"{label}: exported {len(reference_samples)} shared RGB/GT/baseline PNG sets")
         for epoch, samples in epoch_samples.items():
-            epoch_output = output / label / f"epoch_{epoch:03d}"
-            for kind in IMAGE_KINDS:
-                (epoch_output / kind).mkdir(parents=True, exist_ok=True)
+            epoch_output = common_output / "fine_tuned" / f"epoch_{epoch:03d}"
+            epoch_output.mkdir(parents=True, exist_ok=True)
             for sample in tqdm(samples, desc=f"{label} epoch {epoch}", unit="sample"):
-                export_sample(sample, epoch_output, scale, max_valid, cmap, args.vmin_m, vmax)
-            print(f"{label} epoch {epoch}: exported {len(samples)} samples × 4 PNGs to {epoch_output}")
+                export_fine_tuned_sample(sample, epoch_output, scale, max_valid, cmap, vmin, vmax)
+            print(f"{label} epoch {epoch}: exported {len(samples)} fine-tuned PNGs to {epoch_output}")
     print(f"Visualization complete: {output}")
 
 
