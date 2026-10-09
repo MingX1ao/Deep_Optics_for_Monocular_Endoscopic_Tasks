@@ -139,7 +139,7 @@ For a physical phase-plate endoscope, run only the reconstruction network:
 
 ```bash
 /home/WangJH/miniforge3/envs/deepoptics/bin/python CODE/scripts/live_depth.py \
-  --camera 0 --checkpoint outputs/end2end/20260609_170902 --size 200 200
+  --camera 0 --checkpoint outputs/end2end/20260609_170902 --size 400 400
 ```
 
 `--camera` accepts a camera index, device path such as `/dev/video0`, or stream
