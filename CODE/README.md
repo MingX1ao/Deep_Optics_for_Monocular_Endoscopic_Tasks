@@ -133,6 +133,34 @@ Export all test PNGs to
   --run-dir "outputs/phase_plate_ablation/<run_id>"
 ```
 
+## Live Camera Depth
+
+For a physical phase-plate endoscope, run only the reconstruction network:
+
+```bash
+/home/WangJH/miniforge3/envs/deepoptics/bin/python CODE/scripts/live_depth.py \
+  --camera 0 --checkpoint outputs/end2end/20260609_170902 --size 200 200
+```
+
+`--camera` accepts a camera index, device path such as `/dev/video0`, or stream
+URL. `--checkpoint` accepts a run directory (defaults to `best.pt`) or a `.pt`
+file. The script reads the adjacent `config.yaml`; ablation arm checkpoints
+can use the config in the parent run directory. Both standalone reconstruction
+weights and `reconstruction_net.*` weights from end-to-end checkpoints work.
+
+The left RGB and right depth always come from the same frame and update
+together. Capture retains only the latest frame while inference runs. Input
+is RGB in `[0, 1]`, and output is converted from log meters to depth. Colors use
+a fixed range from zero to `data.max_valid_depth_m`, avoiding per-frame color
+rescaling.
+
+Use `--roi X Y WIDTH HEIGHT` to crop before resizing, and choose `--size WIDTH
+HEIGHT` to match the training images; omit both to preserve the camera image.
+Optional `--depth-range-mm MIN MAX` sets the color range, and `--device cuda:0`
+selects a GPU. The default device is CUDA 0 when available, otherwise CPU.
+Press Q/Esc or close the window to exit. A desktop session and OpenCV GUI
+support are required.
+
 ## Utilities
 
 Current data and optics helpers:
