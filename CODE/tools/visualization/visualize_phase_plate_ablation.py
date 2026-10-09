@@ -19,6 +19,7 @@ import yaml
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 ARM_NAMES = ("with_phase_plate", "without_phase_plate")
 COMMON_IMAGE_KINDS = ("baseline", "rgb", "gt_depth")
+INVALID_COLOR_POSITION = 0.08
 
 
 @dataclass(frozen=True)
@@ -128,12 +129,21 @@ def load_depth(path: Path) -> np.ndarray:
     return depth
 
 
-def depth_image(depth: np.ndarray, valid_gt: np.ndarray, cmap, vmin: float, vmax: float) -> Image.Image:
-    valid = valid_gt & np.isfinite(depth) & (depth > 0)
+def depth_image(
+    depth: np.ndarray,
+    valid_mask: np.ndarray | None,
+    cmap,
+    vmin: float,
+    vmax: float,
+) -> Image.Image:
+    valid = np.isfinite(depth) & (depth > 0)
+    if valid_mask is not None:
+        valid &= valid_mask
     # One fixed scale across both arms and all samples; no per-image normalization.
-    # Fill invalid pixels with the low-end color so missing-depth masks do not become
-    # black holes in the exported figures.
-    safe_depth = np.where(valid, depth, vmin)
+    # magma(0) is almost black. Use a small but visible purple value for invalid
+    # pixels, so missing values cannot look like isolated black holes in far regions.
+    invalid_depth = vmin + INVALID_COLOR_POSITION * (vmax - vmin)
+    safe_depth = np.where(valid, depth, invalid_depth)
     normalized = (safe_depth - vmin) / (vmax - vmin)
     colors = cmap(np.clip(normalized, 0.0, 1.0), bytes=True)[..., :3].copy()
     return Image.fromarray(colors)
@@ -166,7 +176,7 @@ def export_common_sample(
     filename = f"{sample.stem}.png"
     rgb.save(output / "rgb" / filename)
     depth_image(gt, valid_gt, cmap, vmin, vmax).save(output / "gt_depth" / filename)
-    depth_image(baseline, valid_gt, cmap, vmin, vmax).save(output / "baseline" / filename)
+    depth_image(baseline, None, cmap, vmin, vmax).save(output / "baseline" / filename)
 
 
 def export_fine_tuned_sample(
@@ -178,8 +188,8 @@ def export_fine_tuned_sample(
     vmin: float,
     vmax: float,
 ) -> None:
-    _, _, fine_tuned, _, valid_gt = load_sample_depths(sample, scale, max_valid)
-    depth_image(fine_tuned, valid_gt, cmap, vmin, vmax).save(output / f"{sample.stem}.png")
+    _, _, fine_tuned, _, _ = load_sample_depths(sample, scale, max_valid)
+    depth_image(fine_tuned, None, cmap, vmin, vmax).save(output / f"{sample.stem}.png")
 
 
 def iter_depth_values(
@@ -191,8 +201,14 @@ def iter_depth_values(
             for sample in samples:
                 gt = load_depth(sample.gt) * scale
                 valid_gt = np.isfinite(gt) & (gt > 0) & (gt < max_valid)
-                for depth in (gt, load_depth(sample.baseline), load_depth(sample.fine_tuned)):
-                    valid = valid_gt & np.isfinite(depth) & (depth > 0)
+                for depth, mask in (
+                    (gt, valid_gt),
+                    (load_depth(sample.baseline), None),
+                    (load_depth(sample.fine_tuned), None),
+                ):
+                    valid = np.isfinite(depth) & (depth > 0)
+                    if mask is not None:
+                        valid &= mask
                     if np.any(valid):
                         yield depth[valid]
 

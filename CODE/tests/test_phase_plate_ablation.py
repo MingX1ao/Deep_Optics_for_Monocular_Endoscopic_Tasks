@@ -158,9 +158,10 @@ class EpochAblationTest(unittest.TestCase):
                 self.assertTrue(np.all(rgb == (25, 70, 100)))
                 gt = np.asarray(Image.open(output / "gt_depth" / f"{self.stems[0]}.png"))
                 np.testing.assert_array_equal(gt[1, 1], cmap(1.0, bytes=True)[:3])
-                for kind in ("gt_depth", "baseline"):
-                    image = np.asarray(Image.open(output / kind / f"{self.stems[0]}.png"))
-                    np.testing.assert_array_equal(image[0, :3], np.broadcast_to(cmap(0.0, bytes=True)[:3], (3, 3)))
+                invalid_color = cmap(visualization.INVALID_COLOR_POSITION, bytes=True)[:3]
+                np.testing.assert_array_equal(
+                    gt[0, :3], np.broadcast_to(invalid_color, (3, 3)),
+                )
                 depth = np.load(self.run_dir / label / f"epoch_{epoch:03d}_predictions" / f"{self.stems[0]}_predicted_depth.npy")
                 expected = visualization.depth_image(depth, np.isfinite(depth), cmap, vmin, vmax)
                 fine_tuned = np.asarray(Image.open(folder / f"{self.stems[0]}.png"))
