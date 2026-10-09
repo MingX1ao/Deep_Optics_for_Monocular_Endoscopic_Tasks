@@ -37,11 +37,8 @@ from deepoptics.training.runtime import (  # noqa: E402
 )
 
 
-EXPERIMENTS = (
-    ("with_phase_plate", "group_0000_0001_0007"),
-    ("without_phase_plate", "group_0003_0004_0005"),
-)
 METRIC_NAMES = ("abs_rel", "sq_rel", "rmse", "rmse_log", "a1", "a2", "a3")
+METRIC_DEPTH_UNIT = "millimeter"
 
 
 def parse_args() -> argparse.Namespace:
@@ -60,7 +57,17 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--dataset-root",
         type=Path,
-        default=PROJECT_ROOT / "dataset/0719_registered",
+        required=True,
+    )
+    parser.add_argument(
+        "--with-phase-plate-case",
+        required=True,
+        help="Case directory under --dataset-root for data captured with the phase plate.",
+    )
+    parser.add_argument(
+        "--without-phase-plate-case",
+        required=True,
+        help="Case directory under --dataset-root for data captured without the phase plate.",
     )
     parser.add_argument("--train-split", default="train")
     parser.add_argument(
@@ -74,8 +81,15 @@ def parse_args() -> argparse.Namespace:
         default=PROJECT_ROOT / "tmp/evaluate_effects.py",
         help="Python file providing compute_depth_metrics(gt, pred, mask_valid=...).",
     )
-    parser.add_argument("--epochs", type=int, default=2)
-    parser.add_argument("--lr", type=float, default=1.0e-4)
+    parser.add_argument("--epochs", type=int, default=10)
+    parser.add_argument(
+        "--save-epochs",
+        nargs="+",
+        type=int,
+        default=[2, 5, 10],
+        help="Epochs to save checkpoints, test predictions, and metrics (default: 2 5 10).",
+    )
+    parser.add_argument("--lr", type=float, default=1.0e-5)
     parser.add_argument("--weight-decay", type=float, default=1.0e-6)
     parser.add_argument("--batch-size", type=int, default=5)
     parser.add_argument("--num-workers", type=int, default=8)
@@ -105,6 +119,13 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
+def experiment_cases(args: argparse.Namespace) -> tuple[tuple[str, str], ...]:
+    return (
+        ("with_phase_plate", args.with_phase_plate_case),
+        ("without_phase_plate", args.without_phase_plate_case),
+    )
+
+
 def main() -> None:
     args = parse_args()
     validate_args(args)
@@ -113,7 +134,7 @@ def main() -> None:
     load_metric_function(args.metrics_script)
     reconstruction_state(args.checkpoint, model_config, torch.device("cpu"))
 
-    for label, case in EXPERIMENTS:
+    for label, case in experiment_cases(args):
         train_set = build_case_dataset(model_config, case, args.train_split)
         test_set = build_case_dataset(model_config, case, args.test_split)
         print(f"{label}: case={case}, train={len(train_set)}, test={len(test_set)}")
@@ -128,7 +149,7 @@ def main() -> None:
     save_experiment_config(run_dir, args, model_config)
 
     jobs = []
-    for index, (label, case) in enumerate(EXPERIMENTS):
+    for index, (label, case) in enumerate(experiment_cases(args)):
         device = args.devices[index % len(args.devices)]
         jobs.append((label, case, device, index))
 
@@ -192,7 +213,7 @@ def run_experiment_arm(
     print_summary(f"{label} baseline", baseline_mean)
 
     print(f"{label}: starting fine-tuning on {device_name}")
-    train_model(
+    training_summary = train_model(
         model,
         train_set,
         test_set,
@@ -219,6 +240,7 @@ def run_experiment_arm(
         "baseline_val_loss": baseline_loss,
         "baseline": baseline_mean,
         "final_val_loss": final_loss,
+        **training_summary,
         **mean,
     }
     print_summary(label, mean)
@@ -232,6 +254,12 @@ def validate_args(args: argparse.Namespace) -> None:
         raise ValueError("--batch-size must be at least 1")
     if args.num_workers < 0:
         raise ValueError("--num-workers cannot be negative")
+    if any(epoch < 1 for epoch in args.save_epochs):
+        raise ValueError("--save-epochs must contain positive epoch numbers")
+    args.save_epochs = sorted(set(args.save_epochs))
+    skipped_epochs = [epoch for epoch in args.save_epochs if epoch > args.epochs]
+    if skipped_epochs and not args.dry_run:
+        print(f"Snapshot epochs {skipped_epochs} exceed --epochs {args.epochs} and will not be saved.")
     if not args.dataset_root.is_dir():
         raise FileNotFoundError(f"Dataset root not found: {args.dataset_root}")
     if not args.checkpoint.is_file():
@@ -278,6 +306,8 @@ def make_model_config(base_config: dict, args: argparse.Namespace) -> dict:
         "model": base_config["model"],
         "training": {
             "epochs": args.epochs,
+            "save_epochs": args.save_epochs,
+            "checkpoint_selection": "min_val_loss",
             "lr_cnn": args.lr,
             "weight_decay": args.weight_decay,
             "amp": args.amp,
@@ -354,7 +384,7 @@ def train_model(
     arm_dir: Path,
     baseline_metrics: dict[str, float],
     baseline_loss: float,
-) -> None:
+) -> dict:
     loader = make_loader(train_set, args, shuffle=True)
     optimizer = torch.optim.Adam(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
     amp_enabled = args.amp and device.type == "cuda"
@@ -370,6 +400,9 @@ def train_model(
     history_fields = ("epoch", "train_loss", "val_loss", *METRIC_NAMES)
     write_rows(arm_dir / "training_history.csv", history, history_fields)
     append_training_log(arm_dir / "training.log", arm_dir.name, history[0])
+    best_loss = math.inf
+    best_epoch = None
+    epoch_results = {}
 
     for epoch in range(1, args.epochs + 1):
         model.train()
@@ -406,13 +439,14 @@ def train_model(
         if total_valid == 0:
             raise RuntimeError(f"No valid training depth pixels found in {arm_dir.name}")
         epoch_loss = total_loss / total_valid
-        _, validation_metrics, validation_loss = evaluate_model(
+        save_epoch = epoch in args.save_epochs
+        validation_rows, validation_metrics, validation_loss = evaluate_model(
             model,
             validation_set,
             device,
             args,
             metric_fn,
-            prediction_dir=None,
+            prediction_dir=arm_dir / f"epoch_{epoch:03d}_predictions" if save_epoch else None,
         )
         epoch_row = {
             "epoch": epoch,
@@ -422,13 +456,21 @@ def train_model(
         }
         history.append(epoch_row)
         save_checkpoint(arm_dir / "latest.pt", model, optimizer, epoch, epoch_loss, history)
+        if validation_loss < best_loss:
+            best_loss = validation_loss
+            best_epoch = epoch
+            save_checkpoint(arm_dir / "best.pt", model, optimizer, epoch, epoch_loss, history)
+        if save_epoch:
+            save_checkpoint(arm_dir / f"epoch_{epoch:03d}.pt", model, optimizer, epoch, epoch_loss, history)
+            write_metric_csv(arm_dir / f"epoch_{epoch:03d}_metrics.csv", validation_rows, validation_metrics)
+            epoch_results[str(epoch)] = {"val_loss": validation_loss, **validation_metrics}
         write_rows(arm_dir / "training_history.csv", history, history_fields)
         append_training_log(arm_dir / "training.log", arm_dir.name, epoch_row)
         values = ", ".join(f"{key}={epoch_row[key]:.6f}" for key in history_fields[1:])
         print(f"{arm_dir.name}: epoch={epoch}, {values}")
 
-    # Validation metrics are logged but never used for checkpoint selection; the final epoch is the result.
-    save_checkpoint(arm_dir / "best.pt", model, optimizer, args.epochs, history[-1]["train_loss"], history)
+    # The model remains at the final epoch for the original final predictions/metrics.
+    return {"best_epoch": best_epoch, "best_val_loss": best_loss, "epoch_results": epoch_results}
 
 
 def save_checkpoint(path: Path, model, optimizer, epoch: int, loss: float, history: list[dict]) -> None:
@@ -439,6 +481,7 @@ def save_checkpoint(path: Path, model, optimizer, epoch: int, loss: float, histo
             "model": model.state_dict(),
             "optimizer": optimizer.state_dict(),
             "train_loss": loss,
+            "val_loss": history[-1]["val_loss"],
             "history": history,
         },
         path,
@@ -490,7 +533,15 @@ def evaluate_model(
             mask = valid[index].squeeze(0) & np.isfinite(prediction) & (prediction < 1.0)
             if not np.any(mask):
                 raise RuntimeError(f"No valid evaluation pixels for {sample_id}")
-            metrics = metric_fn(ground_truth, prediction, mask_valid=mask)
+            # The dataset and network use metres internally.  Report depth metrics in
+            # millimetres because this is the unit used by the bronchoscopy data and
+            # makes the RMSE directly interpretable for this experiment.  Keep the
+            # saved prediction arrays in metres for training/visualisation consistency.
+            metrics = metric_fn(
+                ground_truth * 1000.0,
+                prediction * 1000.0,
+                mask_valid=mask,
+            )
             clean_metrics = {name: float(metrics[name]) for name in METRIC_NAMES}
             if not all(math.isfinite(value) for value in clean_metrics.values()):
                 raise RuntimeError(f"Non-finite metric produced for {sample_id}: {clean_metrics}")
@@ -553,10 +604,11 @@ def save_experiment_config(run_dir: Path, args: argparse.Namespace, config: dict
     payload = {
         "checkpoint": str(args.checkpoint.resolve()),
         "metrics_script": str(args.metrics_script.resolve()),
+        "metric_depth_unit": METRIC_DEPTH_UNIT,
         "devices": args.devices,
         "train_split": args.train_split,
         "test_split": args.test_split,
-        "experiments": dict(EXPERIMENTS),
+        "experiments": dict(experiment_cases(args)),
         **config,
     }
     with (run_dir / "config.yaml").open("w", encoding="utf-8") as handle:
@@ -581,16 +633,32 @@ def write_summary(run_dir: Path, summaries: dict) -> None:
         "final_delta_with_minus_without": deltas,
         "fine_tuning_change_final_minus_baseline": improvements,
     }
+    common_epochs = sorted(
+        set(with_metrics.get("epoch_results", {})) & set(without_metrics.get("epoch_results", {})),
+        key=int,
+    )
+    epoch_deltas = {
+        epoch: {
+            name: with_metrics["epoch_results"][epoch][name] - without_metrics["epoch_results"][epoch][name]
+            for name in METRIC_NAMES
+        }
+        for epoch in common_epochs
+    }
+    payload["epoch_delta_with_minus_without"] = epoch_deltas
     with (run_dir / "summary.json").open("w", encoding="utf-8") as handle:
         json.dump(payload, handle, indent=2)
 
     rows = []
     for label, values in summaries.items():
         rows.append({"experiment": f"{label}_baseline", **values["baseline"]})
+        for epoch, metrics in sorted(values.get("epoch_results", {}).items(), key=lambda item: int(item[0])):
+            rows.append({"experiment": f"{label}_epoch_{int(epoch):03d}", **{name: metrics[name] for name in METRIC_NAMES}})
         rows.append({"experiment": label, **{name: values[name] for name in METRIC_NAMES}})
         rows.append({"experiment": f"{label}_final_minus_baseline", **improvements[label]})
     rows.append({"experiment": "baseline_delta_with_minus_without", **baseline_deltas})
     rows.append({"experiment": "final_delta_with_minus_without", **deltas})
+    for epoch, metrics in epoch_deltas.items():
+        rows.append({"experiment": f"epoch_{int(epoch):03d}_delta_with_minus_without", **metrics})
     write_rows(run_dir / "summary.csv", rows, ("experiment", *METRIC_NAMES))
 
 
