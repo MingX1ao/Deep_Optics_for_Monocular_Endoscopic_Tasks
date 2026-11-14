@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor, as_completed
 import csv
 from datetime import datetime
@@ -12,6 +13,7 @@ import json
 import math
 import multiprocessing as mp
 from pathlib import Path
+import statistics
 import sys
 from typing import Callable
 
@@ -39,6 +41,7 @@ from deepoptics.training.runtime import (  # noqa: E402
 
 METRIC_NAMES = ("abs_rel", "sq_rel", "rmse", "rmse_log", "a1", "a2", "a3")
 METRIC_DEPTH_UNIT = "millimeter"
+DEFAULT_SEEDS = (42, 3407, 2024, 2025, 7777)
 
 
 def parse_args() -> argparse.Namespace:
@@ -94,7 +97,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--batch-size", type=int, default=5)
     parser.add_argument("--num-workers", type=int, default=8)
     parser.add_argument("--grad-clip", type=float, default=1.0)
-    parser.add_argument("--seed", type=int, default=7777)
+    seed_group = parser.add_mutually_exclusive_group()
+    seed_group.add_argument("--seed", type=int, help="Run one seed with the original output layout.")
+    seed_group.add_argument("--seeds", nargs="+", type=int, default=None,
+                            help=f"Run multiple seeds (default: {DEFAULT_SEEDS}).")
     parser.add_argument(
         "--devices",
         nargs="+",
@@ -116,7 +122,11 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Validate inputs, datasets, metric function, and checkpoint compatibility without training.",
     )
-    return parser.parse_args()
+    args = parser.parse_args()
+    args.single_seed = args.seed is not None
+    args.seeds = [args.seed] if args.single_seed else (args.seeds or list(DEFAULT_SEEDS))
+    args.seed = args.seeds[0]
+    return args
 
 
 def experiment_cases(args: argparse.Namespace) -> tuple[tuple[str, str], ...]:
@@ -144,10 +154,46 @@ def main() -> None:
         return
 
     run_id = args.run_id or datetime.now().strftime("%Y%m%d_%H%M%S")
+    if Path(run_id).name != run_id or run_id in (".", ".."):
+        raise ValueError("--run-id must be a directory name")
     run_dir = args.output_root / run_id
     run_dir.mkdir(parents=True, exist_ok=False)
     save_experiment_config(run_dir, args, model_config)
 
+    if args.single_seed:
+        run_seed(args, model_config, run_dir)
+        print(f"Ablation experiment complete: {run_dir}")
+        return
+
+    statuses = {str(seed): {"status": "pending"} for seed in args.seeds}
+    write_json(run_dir / "status.json", statuses)
+    for seed in args.seeds:
+        seed_args = argparse.Namespace(**vars(args))
+        seed_args.seed = seed
+        seed_config = make_model_config(base_config, seed_args)
+        seed_dir = run_dir / f"seed_{seed}"
+        seed_dir.mkdir()
+        save_experiment_config(seed_dir, seed_args, seed_config)
+        statuses[str(seed)] = {"status": "running", "started_at": datetime.now().astimezone().isoformat()}
+        write_json(run_dir / "status.json", statuses)
+        print(f"Starting seed {seed}: {seed_dir}", flush=True)
+        try:
+            run_seed(seed_args, seed_config, seed_dir)
+        except Exception as error:
+            import traceback
+            traceback.print_exc()
+            statuses[str(seed)].update(status="failed", error=str(error))
+        else:
+            statuses[str(seed)]["status"] = "complete"
+        statuses[str(seed)]["finished_at"] = datetime.now().astimezone().isoformat()
+        write_json(run_dir / "status.json", statuses)
+        aggregate_results(run_dir, args.epochs, args.seeds)
+    print(f"Results: {run_dir}", flush=True)
+    if any(item["status"] == "failed" for item in statuses.values()):
+        raise SystemExit("Some seeds failed; inspect status.json and the experiment log.")
+
+
+def run_seed(args: argparse.Namespace, model_config: dict, run_dir: Path) -> None:
     jobs = []
     for index, (label, case) in enumerate(experiment_cases(args)):
         device = args.devices[index % len(args.devices)]
@@ -170,7 +216,68 @@ def main() -> None:
             summaries[result_label] = summary
 
     write_summary(run_dir, summaries)
-    print(f"Ablation experiment complete: {run_dir}")
+
+
+def write_json(path: Path, payload: dict) -> None:
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    temporary.write_text(json.dumps(payload, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+    temporary.replace(path)
+
+
+def aggregate_results(run_dir: Path, final_epoch: int, seeds: list[int]) -> None:
+    """Aggregate sample-averaged metrics across seeds; variance/std use ddof=1."""
+    rows = []
+    for seed in seeds:
+        seed_dir = run_dir / f"seed_{seed}"
+        # Only paired, fully completed experiments contribute to the aggregate.
+        if not (seed_dir / "summary.json").is_file():
+            continue
+        paired = defaultdict(dict)
+        for label in ("with_phase_plate", "without_phase_plate"):
+            with (seed_dir / label / "training_history.csv").open(newline="") as handle:
+                history = list(csv.DictReader(handle))
+            for entry in history:
+                epoch = int(entry["epoch"])
+                row = {
+                    "experiment": label, "seed": seed,
+                    "stage": "baseline" if epoch == 0 else ("final" if epoch == final_epoch else "fine_tuned"),
+                    "epoch": epoch,
+                    "train_loss": float(entry["train_loss"]) if entry["train_loss"] else None,
+                    "test_loss": float(entry["val_loss"]),
+                    **{name: float(entry[name]) for name in METRIC_NAMES},
+                }
+                rows.append(row)
+                paired[epoch][label] = row
+        for epoch, arms in paired.items():
+            with_row, without_row = arms["with_phase_plate"], arms["without_phase_plate"]
+            rows.append({
+                "experiment": "delta_with_minus_without", "seed": seed,
+                "stage": with_row["stage"], "epoch": epoch,
+                **{name: (with_row[name] - without_row[name]) if with_row[name] is not None else None
+                   for name in ("train_loss", "test_loss", *METRIC_NAMES)},
+            })
+    if not rows:
+        return
+    fields = ("experiment", "seed", "stage", "epoch", "train_loss", "test_loss", *METRIC_NAMES)
+    write_rows(run_dir / "per_seed_results.csv", rows, fields)
+    groups = defaultdict(list)
+    for row in rows:
+        groups[(row["experiment"], row["stage"], row["epoch"])].append(row)
+    aggregates = []
+    for (label, stage, epoch), members in groups.items():
+        result = {"experiment": label, "stage": stage, "epoch": epoch,
+                  "n_seeds": len(members), "seeds": ";".join(str(row["seed"]) for row in members)}
+        for name in ("train_loss", "test_loss", *METRIC_NAMES):
+            values = [row[name] for row in members if row[name] is not None]
+            result[f"{name}_mean"] = statistics.mean(values) if values else None
+            result[f"{name}_var"] = statistics.variance(values) if len(values) > 1 else None
+            result[f"{name}_std"] = statistics.stdev(values) if len(values) > 1 else None
+        aggregates.append(result)
+    write_rows(run_dir / "aggregate_results.csv", aggregates, list(aggregates[0]))
+    write_json(run_dir / "aggregate_results.json", {
+        "variance_ddof": 1, "std_ddof": 1, "expected_seeds": seeds,
+        "metric_depth_unit": METRIC_DEPTH_UNIT, "results": aggregates,
+    })
 
 
 def run_experiment_arm(
@@ -248,6 +355,8 @@ def run_experiment_arm(
 
 
 def validate_args(args: argparse.Namespace) -> None:
+    if len(args.seeds) != len(set(args.seeds)) or any(seed < 0 or seed >= 2**32 for seed in args.seeds):
+        raise ValueError("Seeds must be unique integers in [0, 2**32)")
     if args.epochs < 1 and not args.dry_run:
         raise ValueError("--epochs must be at least 1")
     if args.batch_size < 1:
@@ -606,6 +715,7 @@ def save_experiment_config(run_dir: Path, args: argparse.Namespace, config: dict
         "metrics_script": str(args.metrics_script.resolve()),
         "metric_depth_unit": METRIC_DEPTH_UNIT,
         "devices": args.devices,
+        "seeds": args.seeds,
         "train_split": args.train_split,
         "test_split": args.test_split,
         "experiments": dict(experiment_cases(args)),

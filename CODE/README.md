@@ -84,6 +84,14 @@ Each run writes to `pretraining.save_dir/<run_id>/` and saves `config.yaml`, `la
 
 ## Training
 
+For PRISM, EndoOmni and EndoStreamDepth comparisons on `1012_without`, see
+[the external baseline protocol](external_baselines/README.md). The runner
+records zero-shot and five fine-tuning epochs independently for five seeds:
+
+```bash
+/home/WangJH/miniforge3/envs/deepoptics/bin/python CODE/scripts/run_external_baselines.py --devices cuda:0
+```
+
 Run the unified training entry point:
 
 ```bash
