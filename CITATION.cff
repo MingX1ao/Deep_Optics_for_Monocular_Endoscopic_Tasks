@@ -1,0 +1,32 @@
+cff-version: 1.2.0
+message: "If you use this software in your research, please cite the accompanying paper."
+type: software
+license: MIT
+title: "DeepOptics for miniature monocular endoscopes"
+authors:
+  - name: SJTU IT3D Lab
+repository-code: "https://github.com/MingX1ao/Deep_Optics_for_Monocular_Endoscopic_Tasks"
+preferred-citation:
+  type: article
+  title: "A deep optics framework for single-frame absolute depth estimation in miniature monocular endoscopes"
+  authors:
+    - family-names: Wang
+      given-names: Junhao
+    - family-names: Yin
+      given-names: Shucong
+    - family-names: Cao
+      given-names: Pengcheng
+    - family-names: Chen
+      given-names: Fang
+    - family-names: Liao
+      given-names: Hongen
+    - family-names: Hua
+      given-names: Jianyu
+    - family-names: Huang
+      given-names: Tianqi
+      orcid: "https://orcid.org/0000-0002-9242-2408"
+  journal: "Optics & Laser Technology"
+  volume: 210
+  year: 2027
+  start: 117530
+  doi: "10.1016/j.optlastec.2026.117530"

@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "deepoptics-endoscopy"
+version = "0.1.0"
+description = "Differentiable optics and single-frame depth reconstruction for miniature monocular endoscopes"
+readme = "README.md"
+license = {file = "LICENSE"}
+authors = [{name = "SJTU IT3D Lab"}]
+requires-python = ">=3.10"
+dependencies = [
+    "torch>=2.6",
+    "numpy>=1.24",
+    "Pillow>=10",
+    "PyYAML>=6",
+    "matplotlib>=3.7",
+    "pandas>=2",
+    "tqdm>=4.65",
+]
+
+[project.optional-dependencies]
+camera = ["opencv-python>=4.8"]
+surface = ["pyvista>=0.43"]
+
+[project.urls]
+Repository = "https://github.com/MingX1ao/Deep_Optics_for_Monocular_Endoscopic_Tasks"
+Paper = "https://doi.org/10.1016/j.optlastec.2026.117530"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["deepoptics", "deepoptics.*"]
+namespaces = false

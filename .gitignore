@@ -1,62 +1,58 @@
-# Python
+# Python and packaging
 __pycache__/
 *.py[cod]
-*.pyo
 *.pyd
-.pytest_cache/
 .mypy_cache/
 .ruff_cache/
-.coverage
-htmlcov/
+build/
+dist/
+*.egg-info/
 
-# Environments
-.env
+# Local environment and editor files
 .venv/
 venv/
 env/
 .cache/
 .agents/
 .codex/
-
-# IDE and OS files
+.aws/
+.env
+.env.*
+*.pem
+*.key
 .idea/
 .vscode/
 *.swp
 *.swo
 .DS_Store
 
-# Logs and runtime outputs
-*.log
-runs/
+# Local work and experiment outputs
+dataset/
+external_repo/
+tmp/
 outputs/
+runs/
 wandb/
-
-# Deep learning artifacts
-*.pth
+*.log
 *.pt
+*.pth
 *.ckpt
 *.onnx
-
-# Large local data artifacts
+*.safetensors
 *.npy
 *.npz
 *.csv
-
-# Generated visualizations
+*.mat
+*.obj
+*.stl
+*.bmp
+*.mp4
+*.avi
 *.png
 *.jpg
 *.jpeg
 *.tif
 *.tiff
 
-# Keep source placeholders explicit if needed
-!.gitkeep
-
-# dataset
-dataset/
-
-# tmp files
-tmp/
-
-# external libraries
-external_repo/
+# Documentation figures
+!docs/assets/*.png
